@@ -1,0 +1,14 @@
+# Normalise line endings for source files to LF in the repository.
+* text=auto eol=lf
+
+# Fixtures are byte-exact test inputs. WhatsApp exports from Windows
+# tools can have CRLF line endings or a UTF-8 byte-order mark, and the
+# parser must handle both, so git must never rewrite these files.
+testing/fixtures/** -text
+
+# Binary files git should never try to diff or merge.
+*.png binary
+*.jpg binary
+*.webp binary
+*.jar binary
+*.zip binary

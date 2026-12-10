@@ -1,0 +1,107 @@
+# .gitignore for chats-made-easier
+#
+# Three groups of files must never reach this public repository:
+#   1. Build output and IDE state (noise, and can embed local paths).
+#   2. Secrets: signing keys, API keys, local config with credentials.
+#   3. Private data: real chats, databases, tag maps, model files.
+# Group 3 is also enforced by tools/privacy_guard in CI, because
+# .gitignore can be bypassed with `git add -f`.
+
+# ---------------------------------------------------------------
+# 1. Build output and IDE state
+# ---------------------------------------------------------------
+# Gradle (Android's build tool) caches and outputs
+.gradle/
+build/
+**/build/
+.kotlin/
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+captures/
+.externalNativeBuild/
+.cxx/
+# Native build output (llama.cpp and friends, later phases)
+obj/
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+# Python tooling caches (tools/privacy_guard)
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# Logs and crash dumps can contain message text
+*.log
+*.hprof
+*.trace
+
+# ---------------------------------------------------------------
+# 2. Secrets and machine-specific config
+# ---------------------------------------------------------------
+# Holds the local Android SDK path; may also hold credentials
+local.properties
+# Signing keys and certificates
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+# Environment files and service configs
+.env
+.env.*
+!.env.example
+google-services.json
+GoogleService-Info.plist
+*credentials*.json
+*service-account*.json
+secrets.properties
+# Release artifacts (signed outside the repo)
+*.apk
+*.aab
+*.ap_
+release/
+
+# ---------------------------------------------------------------
+# 3. Private data
+# ---------------------------------------------------------------
+# Real WhatsApp exports. Synthetic fixtures live in testing/fixtures
+# and are named synthetic_*.txt, so they are re-included below.
+WhatsApp Chat*
+*.txt.zip
+msgstore*
+wa.db*
+# Databases (the app's database is encrypted, but never commit one)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.realm
+# Pseudonymisation maps (alias to real name)
+*tagmap*
+*tag_map*
+*alias_map*
+*pseudonym*map*
+# Media from exports
+*.opus
+*.vcf
+# On-device model files (large; downloaded at runtime, never committed)
+*.gguf
+*.litertlm
+*.tflite
+*.task
+*.bin
+# Scratch folders for local experiments
+scratch/
+private/
+
+# Re-include synthetic fixtures (must also pass the privacy guard)
+!testing/fixtures/**/synthetic_*

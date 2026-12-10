@@ -1,0 +1,107 @@
+# Privacy design
+
+This document says what personal data the app handles, where each piece
+lives, how it is protected, and how it is deleted. It describes the target
+design; each section notes the phase that implements it. When code and this
+document disagree, that is a bug in one of them.
+
+## Principles
+
+1. **On the phone by default.** Parsing, masking, storage, search, stats and
+   local AI run on the device. With Claude off, no chat content leaves it.
+2. **Mask early.** Raw text exists only in memory during an import. Everything
+   stored or sent to any model, local or cloud, is masked.
+3. **Two independent checks.** `PrivacyShield` masks; a separately written
+   `ResidualPiiScanner` re-checks. A hit keeps that message away from every model.
+4. **Least data.** Only the messages a task needs are given to a model.
+5. **Honest claims.** The app removes direct identifiers. It never claims a
+   chat is anonymous, because context ("the only third-year from my
+   department") can still identify someone.
+6. **User control.** The user chooses save or forget per chat, can delete any
+   chat, and can delete everything.
+
+## Data inventory
+
+| Data | Contains personal data? | Where it lives | Protection | Deleted when | Phase |
+| --- | --- | --- | --- | --- | --- |
+| Raw export file | Yes | WhatsApp's share URI; never copied by the app | Read as a stream | Not ours: the app tells the user their export copy remains | 1 |
+| Raw messages | Yes | Memory, during import only | Cleared when the import ends or is cancelled | Import end | 1 |
+| Masked messages | Reduced | Room database on SQLCipher | AES-256, key wrapped by Android Keystore | Chat deleted | 1 |
+| Tag map (alias to real name) | Yes, directly | Same database, separate table | Same; never logged, exported or sent | Chat deleted | 1 |
+| Chat title | Often (for example "Chat with Dr …") | Masked like a message; real title in the tag map | Same | Chat deleted | 1 |
+| Import quality report | Counts only | Same database | Same | Chat deleted | 1 |
+| AI results | Reduced (aliases) | Same database | Same; names restored only on screen | Chat deleted | 2 |
+| Fingerprint key (for duplicate detection) | No | Android Keystore | Hardware-backed | App uninstall or "Delete everything" | 1.1 |
+| Model files | No | App-private files | SHA-256 verified | User removes model | 2 |
+| Proxy token (Claude) | No | DataStore encrypted with a Keystore key | Keystore | Sign-out | 1.2 |
+
+## Encryption and key management
+
+- **Database:** SQLCipher (AES-256) under Room. A random 256-bit database key
+  is generated on first launch.
+- **Key wrapping:** that key is stored only in encrypted form, wrapped by an
+  AES key that lives inside Android Keystore. Keystore keys cannot be exported
+  from the device; on phones with StrongBox (a separate security chip) the key
+  lives there.
+- **App lock (optional):** the Keystore key can require biometric or PIN
+  authentication before use.
+- **Delete everything:** deletes the database files and destroys the Keystore
+  key. Without the key, any bytes left on flash storage cannot be decrypted.
+  The app does not claim secure erasure of flash memory, because Android does
+  not offer it.
+
+## Android backups
+
+App data is excluded from Google cloud backup and device-to-device transfer:
+`android:allowBackup="false"` plus `dataExtractionRules` that exclude every
+domain. A restored phone therefore starts with no chats, by design.
+
+## Logging and diagnostics
+
+- Release builds log no message text, names, file names, chat titles or
+  prompts. Logging goes through one wrapper that is silent in release.
+- No analytics, telemetry, crash-reporting or ad SDKs (ADR 0007).
+- Errors shown to the user describe the problem, never the content.
+
+## Screen and clipboard
+
+- `FLAG_SECURE` on chat screens hides them from screenshots and the
+  recent-apps preview (the user can turn this off).
+- Copying chat text is off by default. Copying a summary restores real names
+  only if the user asks.
+
+## Deletion
+
+| Action | Effect |
+| --- | --- |
+| Cancel or fail an import | Nothing is committed; app-controlled temporary data is cleared |
+| Delete a chat | Its messages, tag map, report and AI results are deleted in one transaction, then the database is vacuumed |
+| Delete everything | All app data and the Keystore key are destroyed |
+| App start after a crash | Leftover temporary files from an interrupted import are removed |
+
+## Local AI
+
+Even the on-device model receives masked text only. That keeps one code path
+for every engine and ensures stored AI results never contain real names.
+Prompts treat chat content as untrusted data (see THREAT_MODEL, prompt injection).
+
+## Cloud AI (planned, opt-in, Phase 3)
+
+- Off by default; turned on per chat. The first time, the app shows exactly
+  what would be sent.
+- Only masked text, timestamps and the user's question are sent, and only the
+  messages the task needs.
+- The residual scan runs on the exact outgoing payload; any hit blocks the request.
+- Requests go through a proxy that holds the API key (the app never contains
+  one), authenticates the app, rate-limits it, and does not store or log
+  request or response bodies.
+- Anthropic's data-retention terms apply to what is sent, and the app's privacy
+  policy says so.
+
+## Known limits
+
+- Masking is pattern- and name-based; unusual nicknames can be missed. Users
+  can add nicknames to hide.
+- WhatsApp's own exported file stays wherever the user saved or shared it.
+- A rooted or compromised phone can read app memory; the design protects data
+  at rest and in transit, not against a fully compromised device.
