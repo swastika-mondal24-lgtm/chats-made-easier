@@ -13,7 +13,7 @@ plugins {
 // ktlint runs as a plain Java program from a pinned Maven artifact. This avoids
 // a third-party Gradle plugin that would have to keep up with each Android
 // Gradle Plugin release. (Approach from the ktlint documentation.)
-val ktlint: Configuration by configurations.creating
+val ktlint: Configuration = configurations.create("ktlint")
 
 dependencies {
     ktlint(libs.ktlint.cli) {
