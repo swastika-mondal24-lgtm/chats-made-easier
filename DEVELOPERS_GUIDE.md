@@ -4,7 +4,7 @@ This guide grows with the project. Each pull request that adds a module, a
 concept or a decision adds a section here. The goal is that you can explain
 and debug every major part of the app without the AI that helped write it.
 
-Last updated: Phase 0, PR 1 (repository hygiene).
+Last updated: Phase 0, PR 2 (Android project skeleton).
 
 ## 1. What the app does, in one paragraph
 
@@ -60,6 +60,21 @@ Full design: [docs/PRIVACY_DESIGN.md](docs/PRIVACY_DESIGN.md),
 | `docs/THREAT_MODEL.md` | Threats and defences |
 | `docs/adr/` | Architecture Decision Records |
 | `docs/phase-0.md` | Phase 0 acceptance criteria |
+| `settings.gradle.kts` | Lists the modules and where libraries are downloaded from |
+| `build.gradle.kts` | Root build file: plugin versions, ktlint tasks |
+| `gradle/libs.versions.toml` | Version catalog: every dependency version, pinned |
+| `gradle/wrapper/`, `gradlew`, `gradlew.bat` | Gradle wrapper: downloads the exact Gradle version, checksum-verified |
+| `gradle.properties` | Build settings (memory, AndroidX) |
+| `.editorconfig` | Code style read by ktlint and Android Studio |
+| `app/` | The Android application module |
+| `app/src/main/AndroidManifest.xml` | App identity, entry point, no permissions, backups off |
+| `app/src/main/kotlin/.../MainActivity.kt` | Entry point; hands drawing to Compose |
+| `app/src/main/kotlin/.../ui/theme/Theme.kt` | Material 3 colours (dynamic colour on Android 12+) |
+| `app/src/main/res/` | Resources: strings, icon, backup rules |
+| `core/model/` | Pure Kotlin module for data types (placeholder until Phase 1) |
+| `.github/workflows/android.yml` | CI: build, tests, lint, ktlint, permission check |
+| `.github/dependabot.yml` | Weekly update PRs for pinned versions |
+| `tools/ci/check_permissions.sh` | Fails CI if the APK requests a permission |
 
 ## 4. How we work
 
@@ -154,6 +169,130 @@ Expected output of a clean scan: `privacy guard: clean`, exit code 0.
 - `history` mode trusts the PR's base commit. A force-pushed `main` would
   bypass it, which branch protection prevents.
 
-## 6. Kotlin and Android concepts
+## 6. Building and running the app
 
-Starts in Phase 0, PR 2 (Gradle, modules, Compose, the manifest).
+### One-time setup
+
+1. Install the latest stable **Android Studio**. It bundles a JDK (Java runtime),
+   the Android SDK and an emulator.
+2. Open the cloned folder in Android Studio (File, Open). It reads
+   `settings.gradle.kts`, downloads Gradle 9.6.1 through the wrapper, checks its
+   SHA-256, and downloads the pinned libraries. The first sync takes a few minutes.
+3. On the Galaxy S24+: Settings, About phone, Software information, tap
+   **Build number** seven times to unlock Developer options. Then Settings,
+   Developer options, turn on **USB debugging**. Connect by USB and accept the
+   "Allow USB debugging?" prompt on the phone.
+4. `sh tools/privacy_guard/install_hook.sh` if you have not already.
+
+### Everyday commands
+
+Run these from the repository root (Android Studio's Terminal tab works).
+
+| Command | What it does | Python / C++ analogy |
+| --- | --- | --- |
+| `./gradlew assembleDebug` | Builds a debug APK in `app/build/outputs/apk/debug/` | `make` |
+| `./gradlew installDebug` | Builds and installs it on the connected phone | `make install` |
+| `./gradlew test` | Runs unit tests on your computer | `pytest` |
+| `./gradlew lint` | Android Lint: Android-specific bug and security checks | `pylint` with Android rules |
+| `./gradlew ktlintCheck` | Code-style check | `black --check` |
+| `./gradlew ktlintFormat` | Fixes style issues it can | `black .` |
+| `./gradlew build` | Everything above, as CI runs it | `make all && make test` |
+
+In Android Studio, the green Run button does `installDebug` and starts the app.
+
+**Expected result on the phone:** an app called "Chats Made Easier" with a
+speech-bubble icon. Opening it shows the title and "Phase 0 build. Nothing to
+analyse yet." The colours follow your wallpaper (dynamic colour).
+
+### Checking the no-permissions rule yourself
+
+Android Studio: open `app/src/main/AndroidManifest.xml`, then the
+**Merged Manifest** tab at the bottom. It combines your manifest with those of
+every library. You should see exactly one permission,
+`…DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, added by AndroidX Core. It is
+private to this app (signature level) and grants no access to anything; CI
+allows only that one. On the phone: long-press the app icon, App info,
+Permissions should show "No permissions requested".
+
+## 7. Kotlin, Gradle and Android concepts
+
+Concepts are added here the first time they appear in the code.
+
+### Gradle, modules and the version catalog (PR 2)
+
+- **Gradle** is the build tool. Think of it as CMake plus pip: it resolves
+  dependencies, compiles Kotlin, packages the APK and runs tests. Its scripts
+  are written in Kotlin (`*.gradle.kts`).
+- **The wrapper** (`gradlew`) is a tiny script plus `gradle-wrapper.jar` that
+  downloads the exact Gradle version named in `gradle-wrapper.properties` and
+  checks it against `distributionSha256Sum`. Everyone, including CI, builds with
+  the same Gradle. CI also checks the jar itself against Gradle's published checksum.
+- **Modules** (`:app`, `:core:model`) are like Python packages whose
+  dependencies are declared explicitly. `:app` lists
+  `implementation(project(":core:model"))`; `:core:model` cannot see `:app` at
+  all. The build enforces the arrows, which is how we will keep raw chat data
+  away from network code later.
+- **Version catalog** (`gradle/libs.versions.toml`): a pinned
+  `requirements.txt` for the whole project. `libs.androidx.activity.compose` in a
+  build file refers to the entry `androidx-activity-compose` (dashes become dots).
+- **BOM** (bill of materials): one version that pins a tested set of
+  libraries, so the Compose libraries carry no version of their own.
+- **Plugins**: `com.android.application` builds an Android app and, since AGP 9,
+  also compiles Kotlin. `org.jetbrains.kotlin.plugin.compose` adds the Compose
+  compiler. `org.jetbrains.kotlin.jvm` builds a plain Kotlin library.
+- **`implementation` vs `debugImplementation` vs `testImplementation`**: like
+  separate requirement files for runtime, debugging tools, and tests.
+
+### Android basics (PR 2)
+
+- **APK**: the installable package, like a `.zip` of compiled code and
+  resources. A release APK is shrunk and obfuscated by **R8**.
+- **Manifest**: the app's declaration to Android: its identity, its screens
+  (activities), and its permissions. Android enforces it.
+- **applicationId** vs **namespace**: the first is the app's permanent identity
+  on the phone and on Play; the second is the Kotlin package for generated code.
+  Ours are the same.
+- **minSdk / targetSdk / compileSdk**: oldest Android that can install the app
+  (29 = Android 10); the Android version whose behaviour rules we follow (37);
+  the API we compile against (37).
+- **Activity**: a window Android can start. We have one, `MainActivity`, and
+  Compose draws everything inside it.
+- **Resources** (`res/`): strings, icons and XML config, referenced from code
+  as `R.string.app_name`. Keeping text in `strings.xml` makes translation possible later.
+
+### Kotlin syntax seen in PR 2
+
+| Kotlin | Meaning | Python / C++ equivalent |
+| --- | --- | --- |
+| `class MainActivity : ComponentActivity()` | Inherit from `ComponentActivity`, calling its constructor | `class MainActivity(ComponentActivity):` |
+| `override fun onCreate(savedInstanceState: Bundle?)` | Override a parent method. `Bundle?` means "may be null" | `def on_create(self, state: Bundle \| None):` with `virtual`/`override` in C++ |
+| `object ModelModule { const val NAME = "core-model" }` | A singleton with a compile-time constant | A module-level constant; a C++ `static constexpr` |
+| `val` / `var` | Read-only / reassignable variable | `const auto` / `auto` in C++ |
+| `fun HelloScreen(modifier: Modifier = Modifier)` | Function with a default argument | `def hello_screen(modifier=Modifier):` |
+| `setContent { ... }` | A lambda passed as the last argument, written outside the parentheses | `set_content(lambda: ...)` |
+| `Scaffold { innerPadding -> ... }` | Lambda with one named parameter | `lambda inner_padding: ...` |
+| `when { cond -> a; else -> b }` | An expression version of if/elif/else | `a if cond else b`, or `switch` |
+| `content: @Composable () -> Unit` | Parameter whose type is a function taking nothing and returning nothing (`Unit`) | `Callable[[], None]`; `std::function<void()>` |
+| `"${x}"` | String template | f-string `f"{x}"` |
+
+### Jetpack Compose (PR 2)
+
+- A **@Composable** function describes UI for the current state; it returns
+  nothing and "emits" UI elements. When state changes, Compose calls it again
+  and updates only what changed. This is like React components, or a function
+  that redraws a frame from data.
+- **Modifier** chains (`Modifier.fillMaxSize().padding(24.dp)`) set size,
+  spacing and behaviour, applied in order.
+- **@Preview** renders a composable inside Android Studio without running the app.
+- **Theme**: `MaterialTheme` supplies colours and typography to everything inside it.
+
+### Known technical debt (PR 2)
+
+- `:core:model` holds only a placeholder and a smoke test until Phase 1, step 3.
+- CI has no Gradle cache yet, so each run downloads dependencies (about 5 to 8
+  minutes). A pinned cache action can be added if this slows reviews down.
+- detekt (a second static-analysis tool) was left out for now. Its stable
+  line (1.23) is built against Kotlin 2.0 and tends to fail when a project uses
+  a newer Kotlin; detekt 2 is still an alpha. Android Lint plus ktlint cover
+  Phase 0. Revisit when detekt 2 is stable.
+- No instrumented (on-phone) tests yet; the first arrive with the import flow.

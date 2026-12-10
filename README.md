@@ -6,8 +6,8 @@ replaced with tags such as `PERSON_1` before any AI model reads the text.
 By default nothing leaves the phone. Sending tagged text to Claude for harder
 questions is an opt-in feature planned for a later release.
 
-> Status: **Phase 0, foundations.** There is no app code yet. This repository
-> currently holds the project's rules, design documents and safety checks.
+> Status: **Phase 0, foundations.** The app builds and shows a placeholder
+> screen. No chat features yet.
 
 This app is not affiliated with WhatsApp or Meta. It works only with chats
 that you export yourself.
@@ -32,4 +32,12 @@ that you export yourself.
 
 ## Building
 
-Build instructions arrive with the Android project skeleton in Phase 0, PR 2.
+Requirements: the latest stable Android Studio (it bundles the JDK and Android SDK).
+
+```sh
+./gradlew build          # compile, unit tests, Android Lint, ktlint
+./gradlew installDebug   # install on a connected phone with USB debugging on
+```
+
+Full setup, including the Galaxy S24+ reference device, is in
+[DEVELOPERS_GUIDE.md](DEVELOPERS_GUIDE.md#6-building-and-running-the-app).

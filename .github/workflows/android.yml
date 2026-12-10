@@ -25,8 +25,10 @@ jobs:
       - name: Reject dynamic dependency versions
         run: |
           # "1.+", "latest.release" or "[1.0,2.0)" would make builds change over time.
+          # Comment lines (# or //) are skipped.
           if grep -nE '"[^"]*\+"|latest\.(release|integration)|[[(][0-9.]+,' \
-              gradle/libs.versions.toml $(git ls-files '*.gradle.kts'); then
+              gradle/libs.versions.toml $(git ls-files '*.gradle.kts') \
+              | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//)'; then
             echo "::error::Pin exact versions in gradle/libs.versions.toml"
             exit 1
           fi

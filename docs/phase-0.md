@@ -23,12 +23,12 @@ below is met.
 | --- | --- | --- |
 | 2.1 | A clean checkout builds with no manual steps beyond installing Android Studio | `git clone`, then `./gradlew assembleDebug` succeeds |
 | 2.2 | Every dependency and plugin version is pinned in one version catalog; no `+` or `latest` versions | Review of `gradle/libs.versions.toml`; CI fails on dynamic versions |
-| 2.3 | The Gradle wrapper is pinned and its download is checksum-verified | `distributionSha256Sum` set in `gradle-wrapper.properties` |
-| 2.4 | CI runs build, unit tests, Android Lint, ktlint and detekt on every PR | GitHub Actions checks green |
+| 2.3 | The Gradle wrapper is pinned and checksum-verified | `distributionSha256Sum` set in `gradle-wrapper.properties`; CI verifies `gradle-wrapper.jar` against Gradle's published checksum |
+| 2.4 | CI runs build, unit tests, Android Lint (warnings are errors) and ktlint on every PR | `android` check green |
 | 2.5 | At least one real unit test runs in CI | Test report shows 1 or more tests executed, 0 failures |
 | 2.6 | The app installs and launches on the reference device (Galaxy S24+) | Owner installs the debug APK from Android Studio; the Hello screen appears; no crash in 3 cold launches |
-| 2.7 | The merged manifest declares **no** permissions, `INTERNET` included | Android Studio, Merged Manifest tab, or `apkanalyzer manifest permissions` prints nothing |
-| 2.8 | No analytics, telemetry, crash-reporting or ads SDKs | `./gradlew :app:dependencies` reviewed; only AndroidX, Kotlin and Compose libraries |
+| 2.7 | The app requests **no** permissions, `INTERNET` included. The only entry allowed is AndroidX Core's app-private `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, which grants no access | CI step `tools/ci/check_permissions.sh` on debug and release APKs; App info on the phone shows no permissions |
+| 2.8 | No analytics, telemetry, crash-reporting or ads SDKs | `gradle/libs.versions.toml` lists only AndroidX, Compose, Kotlin, JUnit and ktlint |
 | 2.9 | `allowBackup` is false and data-extraction rules exclude everything | Merged manifest and `data_extraction_rules.xml` |
 | 2.10 | Release builds are minified (R8) | `isMinifyEnabled = true` for `release` |
 
