@@ -1,0 +1,50 @@
+# Builds the app and runs every automated check on each pull request and on
+# pushes to main: dependency pinning, wrapper integrity, compilation (debug and
+# release), unit tests, Android Lint, ktlint, and the no-permissions rule.
+name: android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      APP_ID: io.github.swastikamondal24.chatsmadeeasier
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Reject dynamic dependency versions
+        run: |
+          # "1.+", "latest.release" or "[1.0,2.0)" would make builds change over time.
+          if grep -nE '"[^"]*\+"|latest\.(release|integration)|[[(][0-9.]+,' \
+              gradle/libs.versions.toml $(git ls-files '*.gradle.kts'); then
+            echo "::error::Pin exact versions in gradle/libs.versions.toml"
+            exit 1
+          fi
+
+      - name: Verify the Gradle wrapper jar against Gradle's published checksum
+        run: |
+          # gradlew runs gradle-wrapper.jar, so a tampered jar would run any code.
+          version=$(sed -nE 's#.*gradle-([0-9.]+)-bin\.zip#\1#p' gradle/wrapper/gradle-wrapper.properties)
+          expected=$(curl -fsSL "https://services.gradle.org/distributions/gradle-${version}-wrapper.jar.sha256")
+          echo "${expected}  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
+
+      - name: Build, unit tests, Android Lint and ktlint
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon --stacktrace build
+
+      - name: Check that the app requests no permissions
+        run: |
+          tools/ci/check_permissions.sh "$APP_ID" \
+            app/build/outputs/apk/debug/app-debug.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk

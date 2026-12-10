@@ -1,0 +1,30 @@
+# Code style read by ktlint and by Android Studio.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{kt,kts}]
+ktlint_code_style = android_studio
+max_line_length = 120
+# Compose UI functions are named like classes (HelloScreen), which is the
+# Compose convention; ktlint allows it for functions annotated @Composable.
+ktlint_function_naming_ignore_when_annotated_with = Composable
+
+[*.{yml,yaml,json,toml}]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+[testing/fixtures/**]
+# Fixtures are byte-exact test inputs; editors must not touch them.
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

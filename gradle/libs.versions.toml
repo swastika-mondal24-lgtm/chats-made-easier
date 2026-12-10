@@ -1,0 +1,37 @@
+# Version catalog: the single place where every dependency and plugin version
+# is pinned. Build files refer to these entries as `libs.<name>`, so a version
+# is changed here once, never scattered across files.
+#
+# Rules (checked in CI):
+#   - Exact versions only. No "+", no "latest.release", no version ranges.
+#   - Every new entry is justified in the PR that adds it (ADR 0007: no
+#     analytics, telemetry, crash-reporting or ads SDKs).
+#   - Dependabot proposes updates as pull requests; nothing updates silently.
+
+[versions]
+# Android Gradle Plugin 9.5.x needs Gradle 9.6+ and JDK 17+; it supports up to API 37.
+agp = "9.5.3"
+# Kotlin compiler and the Compose compiler plugin share one version.
+kotlin = "2.5.0"
+# The Compose BOM ("bill of materials") pins a tested set of Compose library
+# versions, so the individual Compose libraries below carry no version.
+composeBom = "2026.12.00"
+activityCompose = "1.13.0"
+junit = "4.13.2"
+ktlint = "1.8.0"
+
+[libraries]
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+junit = { module = "junit:junit", version.ref = "junit" }
+# Run directly (see root build.gradle.kts), not through a third-party Gradle plugin.
+ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
