@@ -1,0 +1,60 @@
+# Threat model
+
+What we protect, from whom, and how. Each threat lists its defences and the
+phase that delivers them. Reviewed at the end of every phase; checked against
+the OWASP Mobile Application Security Verification Standard (MASVS) before
+any public release.
+
+## Assets
+
+| Asset | Why it matters |
+| --- | --- |
+| Chat content | Private conversations of the user and of people who never agreed to analysis |
+| Tag map (alias to real name) | Undoes the masking if leaked |
+| Contact details in chats | Phone numbers, emails, UPI IDs, Aadhaar, PAN, card and bank numbers |
+| Database encryption key | Unlocks all stored chats |
+| Claude API key (proxy only) | Financial abuse |
+| Source repository | Public; anything committed is permanent |
+
+## Trust boundaries
+
+1. Imported file to app (untrusted input).
+2. App process to storage (data at rest).
+3. App to any LLM, local or cloud (untrusted output, possible injected instructions).
+4. Phone to proxy to Anthropic (data in transit, third party).
+5. Developer machine to public GitHub repository.
+
+## Threats and defences
+
+| # | Threat | Boundary | Defences | Phase |
+| --- | --- | --- | --- | --- |
+| T1 | Malicious or corrupted file (ZIP bomb, huge file, path traversal, wrong type) crashes the app or exhausts storage | 1 | Content sniffing, size and entry limits, decompression counted on real bytes, no nested archives, no extraction to disk, safe error states | 1 |
+| T2 | Parser silently drops or merges messages, so AI answers are wrong while looking complete | 1 | State-machine parser, whole-file date detection, quality report, never claims completeness, golden fixtures | 1 |
+| T3 | Raw text persisted in cache, temp files, database or logs | 2 | Stream from share URI, raw types never stored, cleanup on next launch, logging wrapper silent in release | 1 |
+| T4 | Stolen or lost phone, or another app reads storage | 2 | App-private storage, SQLCipher with Keystore-wrapped key, optional biometric lock | 1 |
+| T5 | Chats copied off-device through backups | 2 | `allowBackup=false`, data-extraction rules exclude everything | 0 (PR 2) |
+| T6 | Screenshots, recent-apps preview or clipboard leak content | 2 | `FLAG_SECURE` on chat screens, copy off by default | 1 |
+| T7 | Masking misses an identifier, which then reaches a model or storage | 3 | Two independent checks (PrivacyShield + ResidualPiiScanner), checksum-validated numbers, user-added nicknames, recall and precision tests | 1 |
+| T8 | Re-identification from context despite masking | 3, 4 | Honest claims, minimal messages per request, Claude off by default; strict contextual masking is a later option | 1, 3 |
+| T9 | Prompt injection: a message tells the model to lie or misbehave | 3 | Fenced prompts mark chat as untrusted data, no tools for the summary model, schema-checked output, claims must cite real message IDs, UI links claims to messages | 2 |
+| T10 | Cloud request carries private data | 4 | Opt-in per chat, preview before first send, residual scan on the exact payload, proxy stores no bodies | 3 |
+| T11 | API key extracted from the app | 4 | Key only on the proxy; app authenticates with Play Integrity and a per-install token; rate limits and a budget cap | 3 |
+| T12 | Man-in-the-middle on proxy traffic | 4 | HTTPS only, certificate pinning to the proxy, no cleartext traffic allowed | 3 |
+| T13 | Tampered model download | 4 | HTTPS plus SHA-256 check before first load | 2 |
+| T14 | Third-party SDK collects data | 2, 4 | No analytics, telemetry, crash or ad SDKs (ADR 0007); dependency review in every PR | 0 onward |
+| T15 | Real chat, tag map, database or key committed to the public repo | 5 | Synthetic-only fixtures, privacy guard in CI and pre-commit, GitHub secret scanning and push protection, protected `main` | 0 (PR 1) |
+| T16 | Compromised build dependency or CI action | 5 | Versions pinned in one catalog, Gradle wrapper checksum, CI actions pinned to commit SHAs, read-only CI token | 0 |
+| T17 | Debug-only code (Ollama engine, verbose logs) ships in release | 2, 4 | Debug engines in debug-only modules; release build checks | 2 |
+
+## Out of scope
+
+- A rooted or otherwise fully compromised phone.
+- What WhatsApp, the user's file manager or other apps do with the exported file.
+- People in the chat recognising themselves in an AI summary the user chooses to share.
+
+## Residual risks we accept, for now
+
+- The guard and the masking layer are pattern-based and will miss unusual
+  formats. Both are tested for recall and improved as gaps are found.
+- On-device model output can be wrong or biased even without an attack. The UI
+  presents AI output as a draft with sources, not as fact.

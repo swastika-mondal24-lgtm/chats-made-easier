@@ -1,0 +1,38 @@
+# Runs on every pull request and every push to main.
+# It blocks secrets and private chat data from entering the public repository.
+# Android build, unit tests and lint get their own workflow in Phase 0 PR 2.
+name: privacy-guard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: this job only reads the repository.
+permissions:
+  contents: read
+
+jobs:
+  privacy-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Pinned to a full commit SHA, not a tag: a tag can be moved to different
+      # code later, a SHA cannot. The comment records which release it is.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0             # full history, needed to scan every commit in the PR
+          persist-credentials: false # do not leave a token on disk for later steps
+
+      - name: Unit-test the guard itself
+        run: python3 -m unittest discover -s tools/privacy_guard -p "test_*.py" -v
+
+      - name: Scan all tracked files
+        run: python3 tools/privacy_guard/guard.py tree
+
+      - name: Scan every commit in this pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/privacy_guard/guard.py history "$BASE_SHA" "$HEAD_SHA"

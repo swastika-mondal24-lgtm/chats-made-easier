@@ -1,0 +1,19 @@
+# Architecture Decision Records
+
+An ADR records one significant decision: the context, the options considered,
+what was chosen and why, and the consequences we accept. ADRs are never
+rewritten after they are accepted. If a decision changes, a new ADR
+supersedes the old one, so the history of *why* stays readable.
+
+Format: [0000-template.md](0000-template.md). File names are
+`NNNN-short-title.md`.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-record-architecture-decisions.md) | Record decisions as ADRs | Accepted |
+| [0002](0002-kotlin-compose-android-only.md) | Kotlin + Jetpack Compose, Android only | Accepted |
+| [0003](0003-local-first-llm-behind-engine-interface.md) | Local-first LLM behind one engine interface; Claude opt-in via a proxy | Accepted |
+| [0004](0004-store-masked-text-encrypted.md) | Store masked text only, encrypted; save by default | Accepted |
+| [0005](0005-public-repo-synthetic-fixtures-privacy-guard.md) | Public repository with synthetic-only fixtures and a privacy guard | Accepted |
+| [0006](0006-incremental-modules-defer-hilt.md) | Add Gradle modules when needed; defer Hilt | Accepted |
+| [0007](0007-no-network-permission-until-needed.md) | No network permission or third-party SDKs until a feature needs them | Accepted |

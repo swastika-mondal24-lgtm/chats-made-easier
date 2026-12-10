@@ -1,0 +1,15 @@
+# Privacy guard allowlist
+#
+# Exact synthetic values that fixtures and tests may contain. One per line.
+# Numbers are compared by digits only, with +91 or a leading 0 ignored.
+# Text values are compared case-insensitively.
+#
+# Rules for adding a value:
+#   1. It must be invented, not copied from a real chat or contact.
+#   2. Add it in the same PR as the fixture that uses it, so the
+#      reviewer sees both together.
+#   3. Say where it is used, in a comment on the line above.
+#
+# This file is the only file whose content the guard does not scan.
+
+# (no entries yet; Phase 1 fixtures will add synthetic numbers here)
