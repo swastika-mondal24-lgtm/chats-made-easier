@@ -25,7 +25,7 @@ dependencies {
 
 val ktlintFiles = listOf("**/src/**/*.kt", "**/*.kts", "!**/build/**")
 
-val ktlintCheck by tasks.registering(JavaExec::class) {
+val ktlintCheck = tasks.register<JavaExec>("ktlintCheck") {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     description = "Checks Kotlin code style with ktlint."
     classpath = ktlint

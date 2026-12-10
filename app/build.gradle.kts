@@ -10,8 +10,14 @@ plugins {
 android {
     // The Kotlin package for generated code (for example the R class).
     namespace = "io.github.swastikamondal24.chatsmadeeasier"
-    // The Android API the code is compiled against (Android 17).
-    compileSdk = 37
+    // The Android API the code is compiled against: Android 17, minor release 2.
+    // Current Compose libraries need at least 37.1. Changing compileSdk only
+    // unlocks newer APIs; it does not change which phones can install the app.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         // The app's permanent identity on the device and on Google Play.
