@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Window theme used before Compose draws the first frame. A built-in
+        platform theme, so no extra theme library is needed. Colours and
+        typography for the UI itself come from Compose (ui/theme/Theme.kt).
+    -->
+    <style name="Theme.ChatsMadeEasier" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
