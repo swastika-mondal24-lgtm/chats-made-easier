@@ -86,4 +86,33 @@ class OutcomeTest {
         WhatsAppParser.parse({ java.io.StringReader(text) }, {}, progress = { lines, pass -> seen.add(pass to lines) })
         assertEquals(listOf(1 to 1000, 1 to 2000, 1 to 2500, 2 to 1000, 2 to 2000, 2 to 2500), seen)
     }
+
+    @Test
+    fun `sender pass reports exactly the senders before the first message`() {
+        for (name in listOf(
+            "synthetic_android_24h_day_first.txt",
+            "synthetic_ios_seconds.txt",
+            "synthetic_multilingual.txt"
+        )) {
+            val file = java.io.File(ParserTestSupport.chatsDir, name)
+            val events = ArrayList<String>()
+            var reported: Set<String> = emptySet()
+            val messages = ArrayList<io.github.swastikamondal24.chatsmadeeasier.core.model.RawMessage>()
+            val outcome = WhatsAppParser.parse(
+                openText = { file.reader(Charsets.UTF_8) },
+                sink = {
+                    events += "message"
+                    messages += it
+                },
+                onSendersKnown = {
+                    events += "senders"
+                    reported = it
+                }
+            )
+            assertTrue(outcome is ParseOutcome.Success)
+            assertEquals("senders", events.first())
+            assertEquals(messages.mapNotNull { it.sender }.toSet(), reported)
+            assertEquals(ParserTestSupport.parseFixture(name).messages, messages)
+        }
+    }
 }
