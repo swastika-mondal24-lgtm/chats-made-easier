@@ -4,7 +4,7 @@ This guide grows with the project. Each pull request that adds a module, a
 concept or a decision adds a section here. The goal is that you can explain
 and debug every major part of the app without the AI that helped write it.
 
-Last updated: Phase 0, PR 2 (Android project skeleton).
+Last updated: Phase 1, step 3 (core data types).
 
 ## 1. What the app does, in one paragraph
 
@@ -71,7 +71,7 @@ Full design: [docs/PRIVACY_DESIGN.md](docs/PRIVACY_DESIGN.md),
 | `app/src/main/kotlin/.../MainActivity.kt` | Entry point; hands drawing to Compose |
 | `app/src/main/kotlin/.../ui/theme/Theme.kt` | Material 3 colours (dynamic colour on Android 12+) |
 | `app/src/main/res/` | Resources: strings, icon, backup rules |
-| `core/model/` | Pure Kotlin module for data types (placeholder until Phase 1) |
+| `core/model/` | Pure Kotlin module: the data types every other module passes around (section 8) |
 | `.github/workflows/android.yml` | CI: build, tests, lint, ktlint, permission check |
 | `.github/dependabot.yml` | Weekly update PRs for pinned versions |
 | `tools/ci/check_permissions.sh` | Fails CI if the APK requests a permission |
@@ -288,7 +288,6 @@ Concepts are added here the first time they appear in the code.
 
 ### Known technical debt (PR 2)
 
-- `:core:model` holds only a placeholder and a smoke test until Phase 1, step 3.
 - CI has no Gradle cache yet, so each run downloads dependencies (about 5 to 8
   minutes). A pinned cache action can be added if this slows reviews down.
 - detekt (a second static-analysis tool) was left out for now. Its stable
@@ -296,3 +295,98 @@ Concepts are added here the first time they appear in the code.
   a newer Kotlin; detekt 2 is still an alpha. Android Lint plus ktlint cover
   Phase 0. Revisit when detekt 2 is stable.
 - No instrumented (on-phone) tests yet; the first arrive with the import flow.
+
+## 8. Module `:core:model` (Phase 1, step 3)
+
+### Purpose
+
+The shared vocabulary of the app: what a message, a conversation and an
+import report are. Pure Kotlin, no Android, no dependencies beyond the Kotlin
+standard library and `java.time`. Every other module depends on it; it
+depends on nothing. Decision record: [ADR 0008](docs/adr/0008-separate-raw-and-masked-message-types.md).
+
+### Files
+
+All under `core/model/src/main/kotlin/io/github/swastikamondal24/chatsmadeeasier/core/model/`.
+
+| File | Contents | Used by (later steps) |
+| --- | --- | --- |
+| `Ids.kt` | `ChatId`, `MessageId` (UUIDs), `Alias` (`PERSON_3`), `Fingerprint` (HMAC hex, v1.1) | Every module |
+| `MessageKind.kt` | TEXT, MEDIA_OMITTED, DELETED and six system kinds, each with `requiresSender`, `countsAsContribution`, `hasAnalysableText` | Parser (sets it), stats and AI (read it) |
+| `Statuses.kt` | `ParseStatus`, `PrivacyStatus` (+ `isEligibleForAi`), `TimestampPrecision`, `StorageMode` | Parser, privacy, storage |
+| `RawMessage.kt` | Parser output with real names; memory only; redacted `toString` | Parser produces, privacy consumes |
+| `MaskedMessage.kt` | The only form stored or given to models | Privacy produces; storage, search, AI consume |
+| `ImportReport.kt` | Line and record counts, date range, format, date order and how it was decided | Parser produces; review screen shows |
+| `Conversation.kt` | One imported chat for the home screen | Storage, chat list |
+
+Tests are in the matching `src/test/...` folder: 34 tests across six files,
+plus `TestData.kt`, which builds valid objects so each test changes only the
+field it is about.
+
+### How the pieces fit
+
+```
+Export text --(parser, step 4)--> RawMessage + ImportReport
+RawMessage  --(privacy, steps 5-6)--> MaskedMessage   (only conversion point)
+MaskedMessage --> database, search, stats, AI         (RawMessage cannot go here: compile error)
+```
+
+### Rules the types enforce (and the tests check)
+
+- People's messages (TEXT, MEDIA_OMITTED, DELETED) must have a sender or alias;
+  system events may not have one.
+- `sequence` starts at 0; `sourceLines` start at 1 and are never empty.
+- `parserVersion` starts at 1.
+- Aliases match `^[A-Z]+_[1-9][0-9]{0,5}$`; IDs are canonical lower-case UUIDs.
+- Import report: no negative counts, ambiguous records are a subset of
+  recognised ones, records cannot exceed lines, and the date range has both
+  ends in order or neither.
+- Printing a `RawMessage` or `MaskedMessage` never shows text or names.
+
+### Kotlin concepts introduced
+
+| Kotlin | What it means | Python / C++ equivalent |
+| --- | --- | --- |
+| `data class Foo(val a: Int, val b: String)` | A class whose main job is holding data. Kotlin generates `equals`, `hashCode`, `toString` and `copy` | `@dataclass(frozen=True)`; a C++ struct with `operator==` |
+| `val` in a constructor | Read-only property, set once | Frozen dataclass field; `const` member |
+| `@JvmInline value class Alias(val value: String)` | A distinct type that is just a String at runtime | `typing.NewType("Alias", str)`; strong typedef |
+| `init { require(cond) { "message" } }` | Code run on construction; `require` throws `IllegalArgumentException` if false | `__post_init__` with `if not cond: raise ValueError(...)` |
+| `String?` | Nullable: may be `null`. Plain `String` can never be null, checked at compile time | `Optional[str]` but enforced; a nullable pointer |
+| `sender.isNullOrBlank()` | Null-safe helper callable on a nullable value | `not sender or not sender.strip()` |
+| `enum class Kind(val flag: Boolean) { A(true), B(false) }` | Enum whose constants carry properties | `Enum` with tuple values |
+| `Kind.entries` | All constants of an enum, in order | `list(Kind)` |
+| `IntRange`, `1..3` | Inclusive range of integers | `range(1, 4)` |
+| `companion object { fun random() = ... }` | Members on the class itself, not on an instance | `@staticmethod` / `@classmethod`; C++ `static` |
+| `val category: String get() = ...` | Computed property, recalculated on each read | `@property` |
+| `override fun toString()` | Replaces the generated text form | `def __repr__(self)` |
+| `internal` | Visible only inside this module | A leading underscore by convention, but enforced |
+| `try { ... } catch (_: E) { false }` as an expression | `try` returns a value; `_` ignores the exception | `try: return x except E: return False` |
+
+### How to test
+
+```sh
+./gradlew :core:model:test
+```
+
+Expected: `BUILD SUCCESSFUL`; the report at
+`core/model/build/reports/tests/test/index.html` lists 34 passing tests.
+These run on your computer in seconds, with no phone or emulator.
+
+### Edge cases covered
+
+Empty message text (allowed: the export can drop content), a blank sender
+(rejected), `PERSON_0` and `PERSON_01` (rejected), upper-case or short-form
+UUIDs (rejected), an empty transcript report (valid), a single-message chat
+whose first and last times are equal (valid), and a message printed with
+`toString` (no text or names).
+
+### Flags
+
+- **Security:** none new. The redacted `toString` and separate types reduce
+  the risk of raw text reaching logs or models.
+- **Performance:** value classes add no runtime cost. A 50,000-message chat as
+  `MaskedMessage` objects is a few tens of MB in memory; the parser will stream
+  and store in batches rather than hold everything at once.
+- **Technical debt:** `Fingerprint` and `MaskedMessage.fingerprint` are unused
+  until v1.1 incremental imports. `MessageKind` coverage of WhatsApp's system
+  lines is defined by the parser fixtures in step 4.

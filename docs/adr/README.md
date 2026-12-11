@@ -17,3 +17,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0005](0005-public-repo-synthetic-fixtures-privacy-guard.md) | Public repository with synthetic-only fixtures and a privacy guard | Accepted |
 | [0006](0006-incremental-modules-defer-hilt.md) | Add Gradle modules when needed; defer Hilt | Accepted |
 | [0007](0007-no-network-permission-until-needed.md) | No network permission or third-party SDKs until a feature needs them | Accepted |
+| [0008](0008-separate-raw-and-masked-message-types.md) | Separate raw and masked message types, enforced by the compiler | Accepted |
