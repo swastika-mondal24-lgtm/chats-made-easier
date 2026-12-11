@@ -31,3 +31,4 @@ rootProject.name = "chats-made-easier"
 include(":app")
 include(":core:model")
 include(":core:parser")
+include(":core:privacy")

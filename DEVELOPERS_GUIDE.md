@@ -517,3 +517,147 @@ and inputs that are empty, prose, year-first or contradictory.
   - A sender whose name contains ": " and who sent only one message is split
     at the first ": ".
   - The tentative-line rule is a heuristic; its records are marked AMBIGUOUS.
+
+## 10. Module `:core:privacy` (Phase 1, step 5)
+
+### Purpose
+
+The only place a `RawMessage` becomes a `MaskedMessage`. It finds personal and
+sensitive information, replaces it with stable aliases (`PERSON_1`, `PHONE_2`),
+and keeps the alias-to-value **tag map** for on-screen restoration. Pure
+Kotlin, depends only on `:core:model`, no third-party libraries. Decision record:
+[ADR 0010](docs/adr/0010-hybrid-privacy-engine.md). What it guarantees and what
+it does not: [PRIVACY_DESIGN](docs/PRIVACY_DESIGN.md#masking-phase-1-step-5).
+
+Masking is **pseudonymisation**: it hides the identifiers it detects. It does
+not make a chat anonymous, and it does not find names it has never been told.
+
+### Files
+
+All under `core/privacy/src/main/kotlin/io/github/swastikamondal24/chatsmadeeasier/core/privacy/`.
+
+| File | Responsibility |
+| --- | --- |
+| `PrivacySession.kt` | Entry point, one per chat. `mask(rawMessage, parserVersion)` returns `MaskOutcome.Masked` or `MaskOutcome.Failed` (no text). `maskText(text)` for titles and tests. Holds the registry and the directory |
+| `DetectionText.kt` | The original text plus a folded copy for detection (all Unicode digits to 0-9, invisible characters dropped, odd spaces and dashes normalised), with an offset map back to the original |
+| `PiiType.kt` | The 26 categories, each with alias prefix, conflict rank and protection level (ESSENTIAL, DEFAULT_ON, DEFAULT_OFF) |
+| `PiiDetector.kt` | The `PiiDetector` interface (the plug-in point for future detectors), plus `Rule` and `RuleDetector` for regex-based rules |
+| `StructuredRules.kt` | Shape-based identifiers: API keys, URLs, email, UPI, phones, Aadhaar, cards, accounts, IFSC, PAN, passport, voter ID, licence, vehicle, GPS, address, handles |
+| `ContextualRules.kt` | Keyword-dependent values: OTP, password/PIN/CVV, tokens, transaction refs, DOB, card expiry, ID numbers, personal amounts; and `LongNumberDetector`, the fallback |
+| `ParticipantDirectory.kt` | Sender names, nicknames and confirmed merges; all searchable spellings; ambiguity rules |
+| `NameDetector.kt` | Finds directory names in text with Unicode-aware boundaries, the capital-letter rule and Indic suffixes |
+| `Checksums.kt` | Luhn and Verhoeff, used as confidence signals |
+| `ConflictResolver.kt` | Merges overlapping detections into one span per cluster |
+| `Canonicalizer.kt` | One key per identity: phone spellings, name case and spacing |
+| `PrivacyPolicy.kt` | STANDARD and custom policies; refuses to disable ESSENTIAL categories |
+| `IdentityRegistry.kt` | Issues aliases; `TagMap` and `TagEntry` with redacted `toString`; `restore` for re-imports |
+| `PiiDetection.kt`, `PrivacyResult.kt` | Data records: a detection, a masked span, review reasons, outcomes |
+
+### Data flow
+
+```
+RawMessage --> PrivacySession.mask
+   sender --> ParticipantDirectory key --> IdentityRegistry --> PERSON_n
+   text   --> DetectionText (original + folded + offset map)
+          --> reserved alias-like tokens (keep ours, escape others)
+          --> all detectors on the same folded text --> policy filter
+          --> ConflictResolver (one span per overlapping cluster)
+          --> IdentityRegistry (stable alias per canonical key)
+          --> replace spans in the ORIGINAL text, right positions via offset map
+   --> MaskOutcome.Masked(MaskedMessage, spans, review reasons)  or  MaskOutcome.Failed
+```
+
+A message is `REVIEW_REQUIRED` when a name part is ambiguous, when the text
+already contained one of our aliases, or when the sender was not known up front.
+
+### Review points: what was accepted, narrowed or rejected
+
+| Review point | Decision | Why |
+| --- | --- | --- |
+| Regex can't find every name; add a hybrid, pluggable architecture | Accepted | `PiiDetector` interface; dictionary + rules + context now, NER later. Limits documented, not hidden |
+| Checksums as confidence, not gates; partial identifiers | Accepted | Bad checksum + context still masks; no context falls to the long-number fallback; `XXXX XXXX XXXX 4821` masked near "card" |
+| Not all dates/amounts are safe | Accepted, narrowed | DOB, expiry, OTP, PIN, transaction refs masked by context. Salary/balance is a policy option (off by default) rather than always masked, to keep summaries useful |
+| Two representations, offset mapping, all Unicode digits | Accepted | Was already planned; generalised from Hindi/Bengali to every decimal-digit script |
+| Conflict resolver | Accepted, strengthened | Overlaps merge into one span covering the whole cluster, so no fragment leaks |
+| More categories (P0, P1) | Accepted, narrowed | P0 and structured P1 added (26 categories). P2 (organisations, indirect identifiers) rejected for now: needs NER |
+| Canonicalisation and ambiguity | Accepted | Phone spellings share an alias; similar names never merge automatically; shared name parts get their own alias and a review flag |
+| "Unlinkable" overclaim | Accepted | Wording fixed here and in PRIVACY_DESIGN |
+| Registry lifecycle and storage | Accepted | In memory per chat; encrypted storage in step 8; `restore` for re-imports; no memory-erasure promise |
+| Placeholder collisions, idempotency | Accepted | Our aliases kept, others escaped (`PERSON-1`); idempotency tested on 2,000 random inputs |
+| Confidence scores per detection | Accepted | `PiiDetection.confidence` and `reasons`; no raw text inside |
+| Separate raw/masked types; internal constructor | Narrowed | Separate types already exist (ADR 0008). A cross-module constructor restriction is not possible in plain Kotlin; analysis APIs will accept only `MaskedMessage` (step 10). Logged as debt |
+| Residual scanner | Deferred to step 6 | Already planned as a separate module so it stays independent |
+| Fail-closed | Accepted | `MaskOutcome.Failed` has no text; the caller must abort |
+| Standard / Strict / Custom modes | Narrowed | Standard and Custom implemented; essential categories locked on. Strict not offered until there is a detector for places and organisations |
+| Precision/recall metrics and acceptance targets | Accepted, with a caveat | Per-category recall and precision on a labelled synthetic corpus, thresholds 99.5% / 98%. Same author wrote fixtures and rules, so this is a regression floor, not a real-world measurement |
+| PR 6 and the JS code | Answered | PR 6 changes one docs section only. JS code: you chose to write fresh; it stays out of this repo, so there is one implementation |
+
+### Kotlin concepts introduced
+
+| Kotlin | What it means | Python / C++ equivalent |
+| --- | --- | --- |
+| `interface PiiDetector { fun detect(...): List<PiiDetection> }` | A contract several classes implement | `abc.ABC` with an abstract method; a pure virtual class |
+| `object NameDetector : PiiDetector` | A singleton that implements an interface | A module-level instance of a class |
+| `class Rule(..., val evaluate: (Candidate) -> Score?)` | A property holding a function | Storing a `Callable` on an object; `std::function` member |
+| `Rule(...) { c -> ... }` | Trailing lambda: the last function argument written after the parentheses | Passing a `lambda` as the last argument |
+| `enum class PiiType(val prefix: String, val rank: Int, ...)` | Enum constants with properties | `Enum` with tuple values |
+| `compareByDescending<T> { it.rank }.thenByDescending { ... }` | Builds a comparator from key functions | `sorted(key=lambda d: (-d.rank, -d.confidence))` |
+| `sealed interface MaskOutcome` | A closed set of result types; `when` must handle each | `Union[...]` checked for exhaustiveness |
+| `IntArray(n)` | A primitive `int[]`, no boxing | `array('i')` / `std::vector<int>` |
+| `by lazy { ... }` | Computed on first use, then cached | `functools.cached_property` |
+| `Map` vs `MutableMap`, `HashMap` | Read-only view vs changeable map | `Mapping` vs `dict` |
+| `java.text.Normalizer.normalize(s, NFKC)` | Unicode compatibility normalisation | `unicodedata.normalize("NFKC", s)` |
+| `try { ... } catch (e: CancellationException) { throw e } catch (e: Exception) { ... }` | Let cancellation through, turn other failures into a result | Re-raising `asyncio.CancelledError` before a broad `except` |
+
+### How to test
+
+```sh
+./gradlew :core:privacy:test
+```
+
+Expected: 38 tests pass. The log prints per-category recall, overall recall and
+precision (both 1.0000 on the synthetic corpus), the time to mask 50,000
+messages (about 2 s locally, budget 5 s), and the time for each hostile input.
+
+| Test class | What it checks |
+| --- | --- |
+| `ReviewExamplesTest` | Every concrete case from the review: UPI overlap, five phone spellings, Bengali digits, hidden characters, DOB and expiry, checksum handling, partial card, placeholder escaping, Rose/May, Sharma ji, Indic suffix, ambiguous names, merges, nicknames, emoji, tag map |
+| `EngineTest` | Checksums, offset mapping, sender and system-event masking, unknown senders, fail-closed, policy rules, credentials, ordinary numbers left visible, registry restore |
+| `LabelledCorpusTest` | Recall and precision per category on 2,000 generated sentences |
+| `RobustnessTest` | Idempotency, random input, planted values never survive, hostile 100-200 KB inputs, 50,000-message speed |
+
+Test values are generated at run time (`Synthetic.kt`) so no complete phone,
+card, Aadhaar or PAN number appears in the source.
+
+### Edge cases covered
+
+Same number in five spellings and in Devanagari or Bengali digits; zero-width
+characters inside a number; an emoji ZWJ sequence and accented letters next to
+masked text; a name inside a UPI ID or email; a participant whose name is a
+common word; two participants sharing a first name; a Bengali name with a
+case suffix; text that already contains `PERSON_1`; a mistyped Aadhaar number;
+a partly hidden card; "I forgot my password again" and "pin this message"
+(nothing masked); salaries visible by default.
+
+### Flags
+
+- **Security:** fail-closed by design. Regex repetitions are bounded, and the
+  long-number scan is hand-written, because the first hostile-input run found a
+  pattern that took minutes on a crafted 100 KB message and another that
+  overflowed the stack. Both fixed and now guarded by tests.
+- **Privacy:** the tag map reverses masking. It is never logged (redacted
+  `toString` everywhere), lives in memory during import, and is stored only
+  encrypted in step 8. Unknown names and indirect references are not detected.
+- **Performance:** about 2 s per 50,000 messages on a desktop JVM; expect
+  several times that on a phone. A single 200 KB line takes about 1.4 s. To be
+  measured on the S24+ in step 7.
+- **Technical debt:**
+  - Name matching uses one big regex alternation; switch to Aho-Corasick if
+    groups with hundreds of members prove slow.
+  - Nothing yet stops other modules constructing a `MaskedMessage` directly; an
+    architecture test or lint rule should enforce that only `:core:privacy`
+    and `:core:data` do.
+  - Hindi-language keywords exist only for Aadhaar and account; more languages
+    need verified examples.
+  - The residual scanner (step 6) is written by the same author; it will use
+    broader rules and tests written first to stay as independent as possible.
