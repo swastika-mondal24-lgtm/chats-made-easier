@@ -75,6 +75,7 @@ Full design: [docs/PRIVACY_DESIGN.md](docs/PRIVACY_DESIGN.md),
 | `core/parser/` | Pure Kotlin module: reads a WhatsApp export into `RawMessage`s (section 9) |
 | `core/privacy/` | Pure Kotlin module: masks `RawMessage`s into `MaskedMessage`s (section 10) |
 | `core/privacy-verify/` | Pure Kotlin module: the residual scanner that checks masked text (section 11) |
+| `core/ingestion/` | Pure Kotlin module: imports a shared export end to end (section 12) |
 | `.github/workflows/android.yml` | CI: build, tests, lint, ktlint, permission check |
 | `.github/dependabot.yml` | Weekly update PRs for pinned versions |
 | `tools/ci/check_permissions.sh` | Fails CI if the APK requests a permission |
@@ -830,3 +831,138 @@ two messages; "4500" then "or 5200" not joined.
     across messages are missed.
   - Severity thresholds are first guesses; tune them with real (on-device)
     review outcomes.
+
+## 12. Module `:core:ingestion` (Phase 1, step 7)
+
+### Purpose
+
+One shared file in, one `ImportResult` out. It opens the file (text or ZIP),
+picks the chat transcript, decodes it strictly, runs the parser, masks every
+message as it is parsed, runs the residual scanner over the masked
+conversation, and decides whether the result is safe for analysis. It stores
+nothing; saving is step 8. Decision record:
+[ADR 0012](docs/adr/0012-import-pipeline.md).
+
+It is the only module that depends on both `:core:privacy` and
+`:core:privacy-verify`, so the scanner stays independent of the engine.
+
+### Architecture
+
+```
+ImportSource.open()
+  container check (first 8 KB): ZIP | text | binary (refused)
+  ZIP:  ArchiveReader, one sequential pass
+          every entry name validated; every decompressed byte counted (media too)
+          .txt entries that look like text kept in memory (limits)
+        pick transcript: 1 candidate -> it; several -> dry-parse each,
+          keep real chats; 1 -> it; more -> NeedsTranscriptSelection (by hash id)
+  text: reopenable -> stream on each pass; one-shot -> buffer now (limit)
+encoding: BOM (UTF-32 refused, UTF-16 LE/BE, UTF-8) else strict UTF-8
+WhatsAppParser.parse(..., onSendersKnown)
+  pass 1 format, pass 2 exact senders -> PrivacySession, pass 3 each RawMessage masked
+  every pass SHA-256 hashed; all equal or SOURCE_CHANGED
+StructureCheck (enough of the file is chat)
+ResidualPiiScanner.scanConversation (KnownValues from tag map + senders)
+  all passed -> Ready(VerifiedConversation)   else -> ReviewRequired(PendingReview)
+```
+
+### Files
+
+All under `core/ingestion/src/main/kotlin/io/github/swastikamondal24/chatsmadeeasier/core/ingestion/`.
+
+| File | Responsibility |
+| --- | --- |
+| `ImportPipeline.kt` | Orchestrates everything above; maps every failure to a result (never throws, except coroutine cancellation); `StructureCheck`; `ImportProgress` |
+| `ImportSource.kt` | `ImportSource` (how the app hands over a file), `ImportOptions` (answers to questions), `ImportLimits` |
+| `ImportResult.kt` | Sealed `ImportResult` with seven cases, `TranscriptCandidate`, `UnsupportedImport`, `ImportStage`, `ImportError`, `ImportSummary` (no names, safe to log) |
+| `Conversations.kt` | `VerifiedConversation` (internal constructor, MASKED messages only), `PendingReview` with `excludeFlagged()`, `IdentityVault`, `IdentityEntry`, the `RawIdentityAccess` opt-in annotation |
+| `ArchiveReader.kt` | Sequential ZIP reading with byte, ratio, entry and name limits; keeps text candidates |
+| `SourceSniffer.kt` | Container check: ZIP signatures, common binary signatures, NUL bytes |
+| `TextDecoding.kt` | BOM policy and strict, hashing readers |
+| `KnownValuesAdapter.kt` | Tag map + senders -> the scanner's `KnownValues` |
+
+Also changed: `WhatsAppParser.parse` has a new optional `onSendersKnown`
+parameter that adds one pass and reports the exact senders before the first
+message (section 9's pass description still holds when it is not used).
+
+### Results and what the app does with each
+
+| Result | Meaning | App (step 9) |
+| --- | --- | --- |
+| `Ready` | Every message passed | Save (step 8), offer analysis |
+| `ReviewRequired` | Imported, some messages flagged | Show findings; "exclude flagged" or fix each (step 9), then analysis |
+| `NeedsDateOrder` | Dates read both ways | Ask, run again with `ImportOptions(dateOrder)` |
+| `NeedsTranscriptSelection` | Several chats in the ZIP | Ask (counts and dates, no names), run again with `transcriptId` |
+| `Unsupported` | A reason the person can act on | Explain (for example how to export a chat) |
+| `Failed` | Stage and code, no text | Apologise; offer to retry |
+| `Cancelled` | The person cancelled | Nothing kept |
+
+### Review points: what was accepted, narrowed or rejected
+
+| Review point | Decision | Why |
+| --- | --- | --- |
+| Returning the tag map undermines masking | Accepted | The tag map stays in this module. `IdentityVault.displayName` restores people only; everything else needs `@OptIn(RawIdentityAccess::class)`, an error-level opt-in that shows up in code review |
+| Import success confused with privacy success | Accepted | `Ready` vs `ReviewRequired`; `VerifiedConversation` only constructible here and checks every message is MASKED |
+| `sessionId` in the suggested results | Rejected | A session would keep raw data in memory while the person thinks. The pipeline is stateless; the app re-runs it with the answer |
+| ZipInputStream decompresses skipped entries | Accepted | Every byte counted, media drained explicitly in bounded reads, cancellation between reads, archive abandoned on any violation. Docs say media is decompressed to be skipped |
+| Use ZipFile when possible | Rejected for now | ZipFile needs a file path; getting one from a shared document means copying it to disk (T3) |
+| Three reads may see different bytes | Accepted | SHA-256 of every pass; mismatch gives SOURCE_CHANGED |
+| Fold format detection and sender collection into one pass | Narrowed | Pass 1's name counts include text before ": " in message bodies; exact senders need the finished counts. The parser now does an exact sender pass (3 reads, not the 4 a separate parse would take) |
+| In-memory fallback undefined | Accepted | Decided when the stream is opened (`reopenable`), within `maxTranscriptBytes`; ZIPs buffer only the chosen transcript; never disk |
+| Magic bytes cannot identify text | Accepted | Container check plus semantic check: the parser's header evidence and `StructureCheck` (enough of the file looks like a chat) |
+| Transcript selection | Accepted | Candidates validated as chats; several -> the person chooses, by content hash; entry names never shown or logged |
+| Path validation beyond ".." | Accepted | Absolute, backslash, drive letter, NUL, over-long, case-insensitive duplicates |
+| Nested archives | Accepted, explicit | Never opened, drained like media (chats can legitimately contain shared ZIPs); a `.txt` that is really a ZIP is not a candidate |
+| Encoding beyond BOM | Accepted | BOM first (UTF-32 checked before UTF-16, refused), otherwise strict UTF-8; no detection library |
+| Invalid bytes can defeat masking | Accepted | Strict decoding (`CodingErrorAction.REPORT`): the file is refused. Quarantining single records is deferred: it needs byte-level line splitting |
+| Split multi-byte characters | Accepted | `InputStreamReader` keeps decoder state; tested with 1-, 2-, 3- and 5-byte reads |
+| Sub-second claim needs benchmarking | Accepted | Claim dropped; desktop JVM numbers only (50k messages in 3.4 s); phone measurement in step 9 |
+
+### Kotlin concepts introduced
+
+| Kotlin | What it means | Python / C++ equivalent |
+| --- | --- | --- |
+| `@RequiresOptIn(level = ERROR) annotation class RawIdentityAccess` | Calling a marked function fails to compile unless the caller writes `@OptIn(RawIdentityAccess::class)` | A function you can only call after importing it from a module named `_unsafe`, enforced by the compiler |
+| `class VerifiedConversation internal constructor(...)` | Anyone can read it, only this module can create it | A class whose `__init__` is private to the package; a C++ private constructor with a friend factory |
+| `implementation(project(":core:privacy"))` vs `api(...)` | Callers of ingestion cannot see privacy types | A private dependency that does not leak into your public API |
+| `stream.use { ... }` | Closes the stream however the block ends | `with open(...) as f:`; RAII |
+| `object : FilterReader(reader) { override fun close() ... }` | Anonymous subclass that adds behaviour to one method | Subclassing inline; a decorator around a file object |
+| `class Cancelled : Exception(null, null, false, false)` | An exception without a stack trace, used for control flow cheaply | Raising a lightweight sentinel exception |
+| `java.util.zip.ZipInputStream`, `MessageDigest`, `CharsetDecoder` | JDK zip, SHA-256 and strict decoding | `zipfile` (stream mode), `hashlib.sha256`, `codecs` with `errors="strict"` |
+
+### How to test
+
+```sh
+./gradlew :core:ingestion:test :core:parser:test
+```
+
+Expected: 23 ingestion tests and 33 parser tests pass. The log prints the
+50,000-message import time (about 3.4 s locally; budget 20 s on CI).
+
+| Test class | What it checks |
+| --- | --- |
+| `PipelineTest` | Clean chat is Ready with no names; every fixture gives its expected result; date-order round trip; random text refused; planted phones, number words, names, OTPs, emails and honorific names never in a MASKED message; vault; nothing printed; one masking failure stops all; source changing between passes; IO failure; one-shot source and its limit; cancellation; 50k speed |
+| `ArchiveAndEncodingTest` | Export with media (deflated and stored) with skipped bytes counted; ZIP bomb by size and by ratio; entry and transcript limits; six kinds of bad names and duplicates; no chat, empty, truncated and garbled archives; picking the chat among notes, nested ZIPs and fake `.txt`; two chats asking and selecting by hash in any order; PDF, PNG and NUL-byte files; UTF-16 LE/BE and UTF-8 BOM; UTF-32 and invalid bytes refused; a genuine U+FFFD accepted; multi-byte characters split across reads |
+
+All archives and chats are built at test run time from synthetic text.
+
+### Flags
+
+- **Security:** every failure is a result with a code, never an exception
+  message (which could contain chat text). Limits: 64 MB per transcript,
+  128 MB of candidates, 4 GB decompressed, 20,000 entries, ratio 200:1 after
+  64 MB, 512-character names, 256 MB streamed text.
+- **Privacy:** transcript bytes may be in memory for the length of an import
+  (ZIP or one-shot source). `IdentityVault` holds real names and values: keep
+  it away from prompts, logs and exports; only step 8's encrypted store should
+  opt in to `entries()`.
+- **Performance:** text is read three times (cheap); ZIP media is
+  decompressed once. 50k messages take about 3.4 s on a desktop JVM: expect
+  several times that on a phone. To be measured on the S24+ in step 9.
+- **Technical debt:**
+  - A single bad byte refuses the whole file; per-record quarantine later.
+  - Exports in other encodings (UTF-16 without BOM, legacy code pages) are refused.
+  - The masking-failure test uses an injected masker; a real failure path
+    depends on step 5's own fail-closed tests.
+  - `StructureCheck` rejects a chat of a few messages with a very long pasted
+    text (fewer than 1 header per 20 lines); revisit with real exports.

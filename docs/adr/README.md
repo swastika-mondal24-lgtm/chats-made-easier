@@ -21,3 +21,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0009](0009-two-pass-streaming-parser.md) | Parse exports in two streaming passes, deciding the format per file | Accepted |
 | [0010](0010-hybrid-privacy-engine.md) | Hybrid, fail-closed privacy engine with context-aware detection | Accepted |
 | [0011](0011-independent-residual-scanner.md) | Check masked text with a second scanner that uses different methods | Accepted |
+| [0012](0012-import-pipeline.md) | Import in memory, verify before anything can reach a model | Accepted |

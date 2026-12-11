@@ -141,6 +141,24 @@ Implemented in `:core:privacy-verify`; design in [ADR 0011](adr/0011-independent
 - **Not a guarantee.** Passing both layers means neither found anything, not
   that the text is anonymous.
 
+## Import (Phase 1, step 7)
+
+Implemented in `:core:ingestion`; design in [ADR 0012](adr/0012-import-pipeline.md).
+
+- **Nothing on disk.** The shared file is streamed; for a ZIP or a one-shot
+  stream, only the chat transcript is held in memory (64 MB limit). Media in
+  an export is decompressed to be skipped, never kept.
+- **Raw messages live for one call.** Each parsed message is masked as soon
+  as the parser produces it and then dropped.
+- **Verified or not, by type.** Only a `VerifiedConversation` may go to
+  analysis; it holds only messages that passed masking and the residual scan.
+  Flagged messages stay readable on screen in a `PendingReview`.
+- **The tag map stays inside the import module.** The screen can restore a
+  person's name through `IdentityVault.displayName`; nothing else is restorable
+  except through an opt-in API meant for encrypted storage (step 8).
+- **No names in reports.** Archive entry names (chat titles) and file names are
+  never put into results, summaries or errors.
+
 ## Known limits
 
 - Masking is pattern- and dictionary-based. Names that are not participants or

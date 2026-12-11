@@ -28,7 +28,7 @@ any public release.
 
 | # | Threat | Boundary | Defences | Phase |
 | --- | --- | --- | --- | --- |
-| T1 | Malicious or corrupted file (ZIP bomb, huge file, path traversal, wrong type) crashes the app or exhausts storage | 1 | Content sniffing, size and entry limits, decompression counted on real bytes, no nested archives, no extraction to disk, safe error states | 1 |
+| T1 | Malicious or corrupted file (ZIP bomb, huge file, path traversal, wrong type) crashes the app or exhausts storage | 1 | Container check (ZIP, text, known binaries refused), every decompressed byte counted including skipped media, ratio, entry, name and size limits, entry names validated and never used as paths, nested archives never opened, no extraction to disk, strict decoding, sanitised error codes (ADR 0012) | 1 |
 | T2 | Parser silently drops or merges messages, so AI answers are wrong while looking complete | 1 | State-machine parser, whole-file date detection, quality report, never claims completeness, golden fixtures | 1 |
 | T3 | Raw text persisted in cache, temp files, database or logs | 2 | Stream from share URI, raw types never stored, cleanup on next launch, logging wrapper silent in release | 1 |
 | T4 | Stolen or lost phone, or another app reads storage | 2 | App-private storage, SQLCipher with Keystore-wrapped key, optional biometric lock | 1 |
@@ -40,6 +40,8 @@ any public release.
 | T10 | Cloud request carries private data | 4 | Opt-in per chat, preview before first send, residual scan with the stricter OUTBOUND policy on the exact payload (title, metadata and prompt included), proxy stores no bodies | 3 |
 | T18 | Text crafted to look already masked ("PHONE_1 98...") or to dodge patterns (spelt-out digits, look-alike letters, zero-width characters, a number split across messages) | 1, 3 | Aliases trusted only at the positions the engine recorded; untrusted alias shapes flagged; scanner normaliser drops every Unicode FORMAT character; number-word, homoglyph and cross-message checks | 1 |
 | T19 | Hostile message makes a scanner hang or crash, so checks are skipped | 1 | Bounded regexes and a hand-written digit scan, input size cap (blocked, not skipped), findings cap, cancellation flag, any exception or stack overflow becomes Failed (treated as Blocked); hostile-input tests | 1 |
+| T20 | The shared file changes between import passes, so masking uses a stale participant list | 1 | Every pass hashed with SHA-256; any difference discards the import (SOURCE_CHANGED) | 1 |
+| T21 | A flagged message or the tag map reaches analysis or a prompt by mistake | 3 | Only `ImportResult.Ready` carries a `VerifiedConversation` (internal constructor, MASKED messages only); tag map kept inside `:core:ingestion`, raw entries behind `@OptIn(RawIdentityAccess)` | 1 |
 | T11 | API key extracted from the app | 4 | Key only on the proxy; app authenticates with Play Integrity and a per-install token; rate limits and a budget cap | 3 |
 | T12 | Man-in-the-middle on proxy traffic | 4 | HTTPS only, certificate pinning to the proxy, no cleartext traffic allowed | 3 |
 | T13 | Tampered model download | 4 | HTTPS plus SHA-256 check before first load | 2 |
