@@ -72,6 +72,9 @@ Full design: [docs/PRIVACY_DESIGN.md](docs/PRIVACY_DESIGN.md),
 | `app/src/main/kotlin/.../ui/theme/Theme.kt` | Material 3 colours (dynamic colour on Android 12+) |
 | `app/src/main/res/` | Resources: strings, icon, backup rules |
 | `core/model/` | Pure Kotlin module: the data types every other module passes around (section 8) |
+| `core/parser/` | Pure Kotlin module: reads a WhatsApp export into `RawMessage`s (section 9) |
+| `core/privacy/` | Pure Kotlin module: masks `RawMessage`s into `MaskedMessage`s (section 10) |
+| `core/privacy-verify/` | Pure Kotlin module: the residual scanner that checks masked text (section 11) |
 | `.github/workflows/android.yml` | CI: build, tests, lint, ktlint, permission check |
 | `.github/dependabot.yml` | Weekly update PRs for pinned versions |
 | `tools/ci/check_permissions.sh` | Fails CI if the APK requests a permission |
@@ -665,5 +668,165 @@ a partly hidden card; "I forgot my password again" and "pin this message"
     and `:core:data` do.
   - Hindi-language keywords exist only for Aadhaar and account; more languages
     need verified examples.
-  - The residual scanner (step 6) is written by the same author; it will use
-    broader rules and tests written first to stay as independent as possible.
+  - The residual scanner (step 6, section 11) is written by the same author;
+    it uses different methods rather than relying on separate code alone.
+
+## 11. Module `:core:privacy-verify` (Phase 1, step 6)
+
+### Purpose
+
+A second, independent check on masked text. It reads what `:core:privacy`
+produced and reports anything that still looks private, so a miss in the
+first layer does not silently reach storage or a model. It never changes
+text. Decision record: [ADR 0011](docs/adr/0011-independent-residual-scanner.md).
+What it promises: [PRIVACY_DESIGN](docs/PRIVACY_DESIGN.md#residual-scan-phase-1-step-6).
+
+**Why a separate module, and why that is not enough.** The module depends
+only on `:core:model`, so Gradle refuses any import from `:core:privacy`. But
+separate code can still share blind spots: two scanners that both look for
+digit-shaped phones both miss "nine eight seven...". So each detector here
+targets something step 5 does not do (table in ADR 0011).
+
+### Architecture
+
+```
+MaskedMessage text + AliasSpans (where the engine put each alias)
+   --> provenance check: each AliasSpan must match the text exactly
+   --> ScanText: own normalisation (digits from any script, FORMAT chars dropped,
+       full-width folded); trusted aliases become one sentinel character
+   --> 8 detectors on the same ScanText, each returning Hits
+   --> Hits mapped back to original UTF-16 positions --> PrivacyFinding
+   --> overlapping findings merged (most severe wins)
+   --> ResidualRiskPolicy --> Passed | ReviewRequired | Blocked
+   (any exception --> Failed; cancel flag --> Cancelled)
+
+scanConversation(messages): the above per message, then CrossMessageCheck
+over neighbouring messages, then the policy.
+```
+
+Dependencies: `:core:model` (main); JUnit and `:core:privacy` (tests only,
+for the combined-recall measurement). No third-party libraries.
+
+### Files
+
+All under `core/privacy-verify/src/main/kotlin/io/github/swastikamondal24/chatsmadeeasier/core/privacyverify/`.
+
+| File | Responsibility |
+| --- | --- |
+| `ResidualPiiScanner.kt` | Entry point. `scan(text, aliases, sequence)`, `verify(maskedMessage, aliases)`, `scanConversation(messages)`. Provenance check, size cap, fail-closed wrapper, overlap merging. Also `ScanMessage` and `ConversationScan` |
+| `ScanText.kt` | The scanner's own normalised text with an offset map back to the original; alias sentinels; cheap `hasDigit`/`hasAt`/`hasDot` facts for prefilters |
+| `ScanResult.kt` | `AliasSpan`, the sealed `ScanResult`, `ScanLimits`, and `ResidualRiskPolicy` (IMPORT and OUTBOUND presets) |
+| `PrivacyFinding.kt` | `Severity`, `FindingCategory`, `FindingReason`, `RecommendedAction`, and `PrivacyFinding` (no matched text) |
+| `Detectors.kt` | The internal `ResidualDetector` interface, `Hit`, shared keyword sets (`Context`) and a local Luhn check |
+| `NumberDetectors.kt` | `NumberRiskDetector` (hand-written digit-run scanner with shape and context scoring, look-alike letters) and `NumberWordDetector` (English, Hinglish, romanised Bengali) |
+| `ShapeDetectors.kt` | Regex shapes (email, obfuscated email, payment handle, social handle, PAN in any case, IFSC, vehicle, letter-digit IDs, key prefixes, high-entropy tokens); `ContextValueDetector`; `HonorificDetector`; `UntrustedPlaceholderDetector` |
+| `UrlRiskDetector.kt` | Finds links and judges what is inside them; one-pass percent-decoding |
+| `KnownValues.kt` | Builder for known names, numbers and texts; exposes nothing but counts and matches |
+| `CrossMessageCheck.kt` | Values split across consecutive short messages; short codes answering a credential question |
+
+### Severity and decisions
+
+| Severity | Examples | IMPORT policy | OUTBOUND policy (Phase 3) |
+| --- | --- | --- | --- |
+| CRITICAL | Phone/card/12-digit shape, OTP after "otp is", known value, email, PAN, key, credential URL | Blocked | Blocked |
+| HIGH | 9+ digit run, payment handle, invite or share link, known name part, number words (6-9 digits) | ReviewRequired | Blocked |
+| MEDIUM | Honorific name, untrusted alias shape, shortened link, IFSC, vehicle plate, PIN code | ReviewRequired | ReviewRequired |
+| LOW | Bare domain, 6-8 digit number with no context, known name that is a common word | Passed (recorded) | ReviewRequired |
+
+Blocked and ReviewRequired both store `PrivacyStatus.REVIEW_REQUIRED`; the
+difference is for the review screen (step 9), which shows Blocked first.
+
+### Review points: what was accepted, narrowed or rejected
+
+| Review point | Decision | Why |
+| --- | --- | --- |
+| "Independent code cannot share blind spots" is wrong | Accepted | Wording removed everywhere; detectors chosen to differ in method (ADR 0011 table) |
+| Three sources: participants, known values, independent detectors | Accepted | `KnownValues` (names, numbers, texts) plus 7 detectors that need no prior knowledge |
+| Known values through a restricted interface | Accepted | Builder in, counts and matches out; redacted `toString`; the tag map itself never reaches this module |
+| Variant-aware name matching | Accepted | Case, stretched letters, Indic suffixes, multi-word names |
+| Long digit runs are too simplistic; score by context | Accepted | Length, shape (phone, card, 12-digit), credential/account/address/phone words; amounts, dates, year ranges kept visible; short PINs and OTPs only near credential words |
+| Number words | Accepted, extended | English, Hinglish and romanised Bengali, "double"/"triple", mixed digits and words; ambiguous words ("do", "no") need strong neighbours |
+| Look inside links | Accepted | Credentials, secret-named parameters, upi://, wa.me numbers, invites, payment and share links, map coordinates, shorteners. No link is ever opened |
+| Unicode variations | Accepted, independent | Own normaliser: every FORMAT character dropped by Unicode category, every decimal digit folded, full-width folded |
+| Multiple scanning levels: message, window, final request | Accepted, narrowed | Message level and a window of up to 5 same-sender digit fragments, plus a short code after a credential question. Arbitrary text is not joined across messages (false alarms on every pair of prices). The final-request level belongs to the outbound gateway |
+| Outbound privacy gateway and full-payload scan | Narrowed | `ResidualRiskPolicy.OUTBOUND` is ready and `scan()` takes any text (title, metadata, prompt). The gateway itself waits for Phase 3: there is no network permission (ADR 0007) |
+| Immutable verified payloads, hash binding (TOCTOU) | Deferred | Meaningful once there is a store (step 8) and a sender (Phase 3). Until then the only consumer is on-device code reading `PrivacyStatus` |
+| Severity-based policy instead of "always prefer false alarms" | Accepted | Four severities, two policies, LOW passes on import |
+| Remediation and review workflow | Narrowed | Each finding has a `RecommendedAction`; the scanner never edits text. The review screen is step 9; after a fix, the message is scanned again |
+| Placeholder provenance | Accepted | Aliases trusted only at `MaskedSpan.outputStart/outputEnd` (added to step 5 in this PR); mismatched metadata is HIGH; alias-shaped text elsewhere is MEDIUM |
+| Structured results, no values | Accepted | `PrivacyFinding` (id, sequence, category, severity, positions, confidence, detector, reason, action); sealed `ScanResult` with Passed, ReviewRequired, Blocked, Failed, Cancelled |
+| Performance and lifecycle | Accepted | Size cap (blocked, not skipped), findings cap (never Passed when exceeded), cancellation flag, bounded regexes, prefilters, hostile-input tests; 50,000 messages in about 1.1 s locally |
+| Aho-Corasick for many names | Rejected for now | Names are matched with one map lookup per word; measure on the S24+ before adding complexity |
+| Measure incremental recovery (R1, R2, combined) | Accepted | `CombinedRecallTest` runs step 5 then step 6 in test code only |
+| Independent test dataset | Narrowed | Corpora and generators are separate from step 5's, but written by the same author, and that is stated next to every number. Real measurement waits for step 11, on the phone |
+| Acceptance targets (95% recovery, 99.9% combined, <=1% false alarms) | Accepted as test floors | Recovery and combined are 100% and false alarms 0% on our corpora; the tests fail below 100% recovery and above 1% false alarms |
+| NER, deep URL decoding, separate packages per layer | Rejected for now | NER needs a model and data; URL decoding is one pass; 10 small files in one package are easier to follow than a deep tree |
+
+### Kotlin concepts introduced
+
+| Kotlin | What it means | Python / C++ equivalent |
+| --- | --- | --- |
+| `class ResidualPiiScanner internal constructor(...)` plus a public secondary `constructor(...)` | Tests in this module can inject detectors; other modules can only use the public one | A "private" `__init__` argument used only by tests; a private constructor plus a public factory |
+| `isCancelled: () -> Boolean` | A function-typed parameter | Passing a callback; `std::function<bool()>` |
+| `data object Cancelled : ScanResult` | A singleton case of a sealed type with a readable `toString` | A sentinel object like `None` with a name |
+| `enum class Severity { LOW, MEDIUM, HIGH, CRITICAL }` and `a >= b` | Enums compare by declaration order | `IntEnum`; an ordered `enum class` |
+| `private inline fun guarded(block: () -> ScanResult)` | The lambda is pasted into the caller, so `return` and exceptions behave as if written there | A decorator / RAII-style wrapper without call overhead |
+| `object : ResidualDetector { ... }` | An anonymous object implementing an interface | An inline anonymous class; a lambda capturing state |
+| `return@flatMap emptyList()` | Return from the lambda only, not the outer function | `continue` inside a comprehension's helper |
+| `api(project(":core:model"))` vs `testImplementation(project(":core:privacy"))` | Main code may use the first; only test code sees the second | A runtime dependency vs a dev/test-only dependency in `pyproject.toml` |
+
+### How to test
+
+```sh
+./gradlew :core:privacy-verify:test
+```
+
+Expected: 44 tests pass (plus 1 new test in `:core:privacy`). The log prints:
+
+- `Leak corpus: 1840/1840 caught` over 23 leak kinds;
+- `Clean corpus: 0/5000 flagged`;
+- the R1/R2/combined table: engine 0.5333, scanner on misses 1.0000, combined 1.0000;
+- `50k messages: ... ms` (about 1,100 locally; budget 5,000 on CI).
+
+| Test class | What it checks |
+| --- | --- |
+| `DetectorTest` | One behaviour per test: phone formats, scripts, zero-width, look-alike letters, OTP context, amounts and dates kept, number words, emails, PAN, keys, link verdicts, context values, honorifics, known values, provenance, cross-message |
+| `CorpusTest` | 1,840 generated leaks must all be caught; 5,000 clean masked messages must stay at or under 1% flagged |
+| `CombinedRecallTest` | Step 5 then step 6 on an evasion corpus; shows how step 7 builds `KnownValues` from the tag map |
+| `RobustnessTest` | 17 hostile 60 KB inputs under 2 s each, 50k messages, size and findings caps, failing and overflowing detectors, coroutine cancellation rethrown, cancel flag, determinism, and the known false alarms |
+
+### Edge cases covered
+
+A phone in Bengali or full-width digits, with a word joiner inside, with "O"
+for zero; "(987) 654..."; an OTP after "otp is" vs "otp aaya?"; Rs, rupee
+sign, "/-", "lakh" amounts and dates kept visible; "nine eight double seven";
+"do you know no one cares" passing; "rahul.k (at) gmail (dot) com"; a
+lower-case PAN; "%74oken=" in a link; "user:pass@" in a link; a known name as
+"RAHUUUL" or with a Bengali suffix; "Sunny" in "a sunny day" passing; an
+alias with wrong metadata; "PHONE_1" typed by a person; a number split into
+two messages; "4500" then "or 5200" not joined.
+
+### Flags
+
+- **Security:** fail-closed throughout. A detector exception or stack
+  overflow yields Failed; a text over 64 KB is Blocked without scanning; more
+  than 50 findings can never Pass. Coroutine cancellation is rethrown, not
+  swallowed.
+- **Privacy:** `KnownValues` holds real names and numbers in memory for one
+  import; it is never logged and should be dropped when the import ends.
+  Findings contain no matched text.
+- **Performance:** about 1.1 s for 50,000 messages on a desktop JVM, after
+  prefilters skip detectors that cannot match (most lines have no digit, "@"
+  or "."). To be measured on the S24+ in step 7. If a new rule needs a
+  character the prefilter skips, update the prefilter too.
+- **False alarms we accept:** 10-digit PNRs that start with 6-9 look like
+  phones; 40-character commit hashes look like keys; "Mr Bean" looks like a
+  person. Step 9 lets the person dismiss them.
+- **Technical debt:**
+  - The corpora are self-written; real false-alarm and recall rates are
+    unknown until step 11 measures them on the phone.
+  - Number words in Devanagari or Bengali script are not recognised.
+  - `scanConversation` joins only digit fragments; spelt-out numbers split
+    across messages are missed.
+  - Severity thresholds are first guesses; tune them with real (on-device)
+    review outcomes.

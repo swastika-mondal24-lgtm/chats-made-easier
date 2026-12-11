@@ -20,3 +20,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0008](0008-separate-raw-and-masked-message-types.md) | Separate raw and masked message types, enforced by the compiler | Accepted |
 | [0009](0009-two-pass-streaming-parser.md) | Parse exports in two streaming passes, deciding the format per file | Accepted |
 | [0010](0010-hybrid-privacy-engine.md) | Hybrid, fail-closed privacy engine with context-aware detection | Accepted |
+| [0011](0011-independent-residual-scanner.md) | Check masked text with a second scanner that uses different methods | Accepted |
