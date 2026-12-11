@@ -617,7 +617,8 @@ already contained one of our aliases, or when the sender was not known up front.
 
 Expected: 38 tests pass. The log prints per-category recall, overall recall and
 precision (both 1.0000 on the synthetic corpus), the time to mask 50,000
-messages (about 2 s locally, budget 5 s), and the time for each hostile input.
+messages (about 1.2 s locally, budget 5 s on CI), and the time for each hostile
+input (under 0.1 s each locally, budget 3 s).
 
 | Test class | What it checks |
 | --- | --- |
@@ -642,15 +643,20 @@ a partly hidden card; "I forgot my password again" and "pin this message"
 ### Flags
 
 - **Security:** fail-closed by design. Regex repetitions are bounded, and the
-  long-number scan is hand-written, because the first hostile-input run found a
-  pattern that took minutes on a crafted 100 KB message and another that
-  overflowed the stack. Both fixed and now guarded by tests.
+  long-number scan is hand-written, because the first hostile-input runs found a
+  pattern that took minutes on a crafted 100 KB message, another that
+  overflowed the stack, and one that took 1.5 s on a 200 KB line of "x". All
+  fixed (bounded repetitions, patterns anchored to the start of a run) and
+  guarded by tests.
 - **Privacy:** the tag map reverses masking. It is never logged (redacted
   `toString` everywhere), lives in memory during import, and is stored only
   encrypted in step 8. Unknown names and indirect references are not detected.
-- **Performance:** about 2 s per 50,000 messages on a desktop JVM; expect
-  several times that on a phone. A single 200 KB line takes about 1.4 s. To be
-  measured on the S24+ in step 7.
+- **Performance:** about 1.2 s per 50,000 messages on a desktop JVM; expect
+  several times that on a phone. A cheap prefilter (`Prefilter` in
+  `PiiDetector.kt`) skips a type's regexes when the message has no digit or
+  none of the type's keywords. If a new rule needs a keyword that is not in
+  its type's hint list, the prefilter would hide its matches, so update both
+  together. To be measured on the S24+ in step 7.
 - **Technical debt:**
   - Name matching uses one big regex alternation; switch to Aho-Corasick if
     groups with hundreds of members prove slow.

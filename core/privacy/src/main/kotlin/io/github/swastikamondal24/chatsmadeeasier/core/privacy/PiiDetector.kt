@@ -52,7 +52,10 @@ internal class RuleDetector(override val name: String, private val rules: List<R
     override fun detect(input: DetectionInput): List<PiiDetection> {
         val text = input.text.folded
         val found = ArrayList<PiiDetection>()
+        val hasDigit = text.any { it in '0'..'9' }
+        val lower by lazy { text.lowercase() }
         for (rule in rules) {
+            if (!Prefilter.mayMatch(rule.type, hasDigit) { hint -> lower.contains(hint) }) continue
             for (match in rule.regex.findAll(text)) {
                 val range = match.groups[rule.group]?.range ?: continue
                 if (range.isEmpty()) continue
@@ -75,3 +78,46 @@ internal class RuleDetector(override val name: String, private val rules: List<R
 
 internal fun words(vararg alternatives: String): Regex =
     Regex("(?i)(?<![\\p{L}\\p{N}])(?:" + alternatives.joinToString("|") + ")(?![\\p{L}\\p{N}])")
+
+/**
+ * A cheap check before running a type's regexes: most messages contain no digits
+ * and none of a rule's keywords, and skipping them makes masking several times
+ * faster. Every hint list is a superset: each rule of that type needs at least one
+ * of its hints to be present (lower-cased), or it cannot match. A wrong hint list
+ * would cause misses, so the corpus and review tests exercise every type.
+ */
+internal object Prefilter {
+    private val NO_DIGIT_NEEDED =
+        setOf(PiiType.API_KEY, PiiType.URL, PiiType.EMAIL, PiiType.UPI, PiiType.HANDLE, PiiType.SECRET)
+
+    private val HINTS: Map<PiiType, List<String>> = mapOf(
+        PiiType.API_KEY to listOf(
+            "sk-", "akia", "asia", "aiza", "gh", "github_pat_", "xox", "eyj", "key", "token", "secret", "bearer"
+        ),
+        PiiType.URL to listOf(".", "http"),
+        PiiType.EMAIL to listOf("@"),
+        PiiType.UPI to listOf("@"),
+        PiiType.HANDLE to listOf("@"),
+        PiiType.PASSPORT to listOf("passport"),
+        PiiType.GPS to listOf("."),
+        PiiType.OTP to listOf("otp", "code", "one time", "one-time"),
+        PiiType.SECRET to listOf("pass", "pwd", "pin", "cvv", "cvc"),
+        PiiType.TRANSACTION_REF to listOf("utr", "rrn", "txn", "transaction", "ref", "order"),
+        PiiType.DATE_OF_BIRTH to listOf("dob", "d.o.b", "birth", "born"),
+        PiiType.CARD_EXPIRY to listOf("exp", "valid"),
+        PiiType.ID_NUMBER to listOf(
+            "roll", "emp", "staff", "student", "enrol", "registration", "reg", "admission", "patient", "policy",
+            "member", "customer", "uhid", "mrn", "abha"
+        ),
+        PiiType.PERSONAL_AMOUNT to
+            listOf("salary", "ctc", "hand", "bal", "income", "stipend", "loan", "emi", "net worth")
+    )
+
+    fun mayMatch(type: PiiType, hasDigit: Boolean, contains: (String) -> Boolean): Boolean {
+        if (!hasDigit && type !in NO_DIGIT_NEEDED) return false
+        val hints = hintsFor(type) ?: return true
+        return hints.any(contains)
+    }
+
+    fun hintsFor(type: PiiType): List<String>? = HINTS[type]
+}

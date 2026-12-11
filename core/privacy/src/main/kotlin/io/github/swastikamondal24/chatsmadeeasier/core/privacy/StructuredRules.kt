@@ -65,7 +65,7 @@ internal object StructuredRules {
         Rule(
             PiiType.EMAIL,
             Regex(
-                "\\b[A-Za-z0-9._%+\\-]{1,64}@[A-Za-z0-9\\-]{1,63}(?:\\.[A-Za-z0-9\\-]{1,63}){0,8}\\.[A-Za-z]{2,24}\\b"
+                "(?<![A-Za-z0-9._%+\\-])[A-Za-z0-9._%+\\-]{1,64}@[A-Za-z0-9\\-]{1,63}(?:\\.[A-Za-z0-9\\-]{1,63}){0,8}\\.[A-Za-z]{2,24}\\b"
             )
         ) {
             Score(0.98)
@@ -111,7 +111,7 @@ internal object StructuredRules {
                 else -> null
             }
         },
-        Rule(PiiType.AADHAAR, Regex("(?i)(?:[x*\u2022]{4}[ \\-]?){2}[0-9]{4}$NO_DIGIT_AFTER")) { c ->
+        Rule(PiiType.AADHAAR, Regex("(?i)(?<![x*\u2022])(?:[x*\u2022]{4}[ \\-]?){2}[0-9]{4}$NO_DIGIT_AFTER")) { c ->
             if (c.near(AADHAAR_WORDS)) Score(0.85, setOf(PATTERN, PARTIAL_IDENTIFIER, CONTEXT_KEYWORD)) else null
         },
 
@@ -125,7 +125,7 @@ internal object StructuredRules {
             }
         },
         // Partly hidden cards: XXXX XXXX XXXX 4821.
-        Rule(PiiType.CARD, Regex("(?i)(?:[x*\u2022#]{4}[ \\-]?){2,3}[0-9]{4}$NO_DIGIT_AFTER")) { c ->
+        Rule(PiiType.CARD, Regex("(?i)(?<![x*\u2022#])(?:[x*\u2022#]{4}[ \\-]?){2,3}[0-9]{4}$NO_DIGIT_AFTER")) { c ->
             if (c.near(CARD_WORDS)) Score(0.85, setOf(PATTERN, PARTIAL_IDENTIFIER, CONTEXT_KEYWORD)) else null
         },
         Rule(
@@ -140,7 +140,7 @@ internal object StructuredRules {
         Rule(PiiType.BANK_ACCOUNT, Regex("$NO_DIGIT_BEFORE[0-9]{9,18}$NO_DIGIT_AFTER")) { c ->
             if (c.near(ACCOUNT_WORDS)) Score(0.88, setOf(PATTERN, CONTEXT_KEYWORD)) else null
         },
-        Rule(PiiType.BANK_ACCOUNT, Regex("(?i)[x*]{2,512}[0-9]{3,6}$NO_DIGIT_AFTER")) { c ->
+        Rule(PiiType.BANK_ACCOUNT, Regex("(?i)(?<![x*])[x*]{2,12}[0-9]{3,6}$NO_DIGIT_AFTER")) { c ->
             if (c.near(ACCOUNT_WORDS)) Score(0.8, setOf(PATTERN, PARTIAL_IDENTIFIER, CONTEXT_KEYWORD)) else null
         },
 
