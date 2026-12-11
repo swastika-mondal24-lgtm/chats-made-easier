@@ -34,10 +34,12 @@ any public release.
 | T4 | Stolen or lost phone, or another app reads storage | 2 | App-private storage, SQLCipher with Keystore-wrapped key, optional biometric lock | 1 |
 | T5 | Chats copied off-device through backups | 2 | `allowBackup=false`, data-extraction rules exclude everything | 0 (PR 2) |
 | T6 | Screenshots, recent-apps preview or clipboard leak content | 2 | `FLAG_SECURE` on chat screens, copy off by default | 1 |
-| T7 | Masking misses an identifier, which then reaches a model or storage | 3 | Two independent checks (PrivacyShield + ResidualPiiScanner), checksum-validated numbers, user-added nicknames, recall and precision tests | 1 |
+| T7 | Masking misses an identifier, which then reaches a model or storage | 3 | Masking engine (ADR 0010) followed by a residual scanner with complementary methods (ADR 0011): number words, look-alike digits, split messages, link contents, lower-case and stretched names, honorific names; only Passed messages are AI-eligible; recall and false-alarm tests | 1 |
 | T8 | Re-identification from context despite masking | 3, 4 | Honest claims, minimal messages per request, Claude off by default; strict contextual masking is a later option | 1, 3 |
 | T9 | Prompt injection: a message tells the model to lie or misbehave | 3 | Fenced prompts mark chat as untrusted data, no tools for the summary model, schema-checked output, claims must cite real message IDs, UI links claims to messages | 2 |
-| T10 | Cloud request carries private data | 4 | Opt-in per chat, preview before first send, residual scan on the exact payload, proxy stores no bodies | 3 |
+| T10 | Cloud request carries private data | 4 | Opt-in per chat, preview before first send, residual scan with the stricter OUTBOUND policy on the exact payload (title, metadata and prompt included), proxy stores no bodies | 3 |
+| T18 | Text crafted to look already masked ("PHONE_1 98...") or to dodge patterns (spelt-out digits, look-alike letters, zero-width characters, a number split across messages) | 1, 3 | Aliases trusted only at the positions the engine recorded; untrusted alias shapes flagged; scanner normaliser drops every Unicode FORMAT character; number-word, homoglyph and cross-message checks | 1 |
+| T19 | Hostile message makes a scanner hang or crash, so checks are skipped | 1 | Bounded regexes and a hand-written digit scan, input size cap (blocked, not skipped), findings cap, cancellation flag, any exception or stack overflow becomes Failed (treated as Blocked); hostile-input tests | 1 |
 | T11 | API key extracted from the app | 4 | Key only on the proxy; app authenticates with Play Integrity and a per-install token; rate limits and a budget cap | 3 |
 | T12 | Man-in-the-middle on proxy traffic | 4 | HTTPS only, certificate pinning to the proxy, no cleartext traffic allowed | 3 |
 | T13 | Tampered model download | 4 | HTTPS plus SHA-256 check before first load | 2 |
@@ -54,7 +56,10 @@ any public release.
 
 ## Residual risks we accept, for now
 
-- The guard and the masking layer are pattern-based and will miss unusual
-  formats. Both are tested for recall and improved as gaps are found.
+- The guard, the masking engine and the residual scanner are pattern-based
+  and will miss unusual formats. Two layers with different methods reduce the
+  chance, but they can still share a blind spot (for example a name nobody
+  told us about, written in lower case with no honorific). Both are tested
+  and improved as gaps are found; passing both is not a guarantee.
 - On-device model output can be wrong or biased even without an attack. The UI
   presents AI output as a draft with sources, not as fact.

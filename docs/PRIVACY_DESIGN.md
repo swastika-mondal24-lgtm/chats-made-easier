@@ -120,6 +120,27 @@ Implemented in `:core:privacy`; design in [ADR 0010](adr/0010-hybrid-privacy-eng
 - **Aliases.** Stable within a chat, separate across chats. The tag map is
   in memory during import and stored only in the encrypted database (save mode).
 
+## Residual scan (Phase 1, step 6)
+
+Implemented in `:core:privacy-verify`; design in [ADR 0011](adr/0011-independent-residual-scanner.md).
+
+- **What it does.** Reads every masked message and reports anything that
+  still looks private, using methods the masking engine does not: numbers in
+  words, look-alike digits, values split across messages, the contents of
+  missed links, known names in odd spellings, unknown names after honorifics,
+  leftover "password: ..." context. It never changes text.
+- **What happens to a finding.** CRITICAL blocks the message from every model;
+  HIGH and MEDIUM require review; LOW is only recorded. A blocked or
+  review-required message is stored with `REVIEW_REQUIRED` and is shown to the
+  person, never sent to a model, until the finding is masked (step 9) and the
+  message passes a fresh scan.
+- **Fail-closed.** A scanner failure, an over-long message or too many
+  findings can never produce Passed.
+- **No values in findings.** Findings hold positions, category and reason
+  only, so the import report and logs cannot leak what was found.
+- **Not a guarantee.** Passing both layers means neither found anything, not
+  that the text is anonymous.
+
 ## Known limits
 
 - Masking is pattern- and dictionary-based. Names that are not participants or
@@ -129,6 +150,12 @@ Implemented in `:core:privacy`; design in [ADR 0010](adr/0010-hybrid-privacy-eng
   even when they mean the month or the flower: privacy wins over readability.
 - Detection quality is measured on synthetic, self-written fixtures; real-world
   recall is unknown until tested on real chats on the phone (never in the repo).
+  The residual scanner's 0% false-alarm rate on its clean corpus is the same
+  kind of number: the person who wrote the rules wrote the corpus.
+- The residual scanner cannot open links (no network), so a shortened link is
+  flagged for review rather than judged. Number words are recognised in
+  English, Hinglish and romanised Bengali only, not in Devanagari or Bengali
+  script.
 - WhatsApp's own exported file stays wherever the user saved or shared it.
 - A rooted or compromised phone can read app memory; the design protects data
   at rest and in transit, not against a fully compromised device.

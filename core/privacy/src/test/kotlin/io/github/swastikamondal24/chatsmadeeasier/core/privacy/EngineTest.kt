@@ -144,4 +144,15 @@ class EngineTest {
         )
         assertEquals("PERSON_1 and PERSON_2", restored.mask("Kabir and Asha"))
     }
+
+    @Test
+    fun `output positions point at each alias in the masked text`() {
+        val s = session("Kabir Shah", "Asha Rao")
+        val phone = Synthetic.mobile(Random(4))
+        val result = s.maskText("Kabir \u2014 call $phone, then Asha")
+        assertEquals(3, result.spans.size)
+        for (span in result.spans) {
+            assertEquals(span.alias.value, result.text.substring(span.outputStart, span.outputEnd))
+        }
+    }
 }
