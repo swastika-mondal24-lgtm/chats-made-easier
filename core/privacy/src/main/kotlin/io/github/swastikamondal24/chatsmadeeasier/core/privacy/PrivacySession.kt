@@ -90,9 +90,10 @@ class PrivacySession(
         val spans = ConflictResolver.resolve(detections, folded)
 
         // Step 5: rebuild the original text with replacements, left to right.
-        data class Edit(val start: Int, val end: Int, val replacement: String)
+        // An edit with a non-null type is an alias; its output position is recorded
+        // while the text is rebuilt, so MaskedSpan can say where the alias landed.
+        class Edit(val start: Int, val end: Int, val replacement: String, val span: ResolvedSpan?, val alias: Alias?)
         val edits = ArrayList<Edit>()
-        val masked = ArrayList<MaskedSpan>()
         for (r in reserved) {
             val token = folded.substring(r.first, r.last + 1)
             val start = input.originalStart(r.first)
@@ -100,22 +101,27 @@ class PrivacySession(
             if (registry.isIssued(token)) {
                 reasons += ReviewReason.PLACEHOLDER_COLLISION
             } else {
-                edits += Edit(start, end, token.replace('_', '-'))
+                edits += Edit(start, end, token.replace('_', '-'), null, null)
             }
         }
         for (s in spans) {
             val start = input.originalStart(s.start)
             val end = input.originalEnd(s.end)
             val alias = registry.aliasFor(s.type, s.key, text.substring(start, end))
-            edits += Edit(start, end, alias.value)
-            masked += MaskedSpan(s.type, alias, start, end, s.confidence)
+            edits += Edit(start, end, alias.value, s, alias)
             if (DetectionReason.AMBIGUOUS_NAME in s.reasons) reasons += ReviewReason.AMBIGUOUS_NAME
         }
         edits.sortBy { it.start }
         val out = StringBuilder(text.length)
+        val masked = ArrayList<MaskedSpan>()
         var cursor = 0
         for (e in edits) {
-            out.append(text, cursor, e.start).append(e.replacement)
+            out.append(text, cursor, e.start)
+            val outputStart = out.length
+            out.append(e.replacement)
+            if (e.span != null && e.alias != null) {
+                masked += MaskedSpan(e.span.type, e.alias, e.start, e.end, e.span.confidence, outputStart, out.length)
+            }
             cursor = e.end
         }
         out.append(text, cursor, text.length)

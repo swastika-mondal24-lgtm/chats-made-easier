@@ -15,9 +15,25 @@ enum class ReviewReason {
     NEW_PARTICIPANT
 }
 
-/** One masked span, in original-text positions. Holds no text. */
-class MaskedSpan(val type: PiiType, val alias: Alias, val start: Int, val end: Int, val confidence: Double) {
-    override fun toString(): String = "MaskedSpan(type=$type, alias=$alias, start=$start, end=$end)"
+/**
+ * One masked span. Holds no text.
+ *
+ * [start] and [end] are positions in the original text; [outputStart] and
+ * [outputEnd] are where the alias sits in the masked text. The residual scanner
+ * (step 6) trusts an alias only at exactly those output positions, so text that
+ * merely looks like an alias cannot hide a leak.
+ */
+class MaskedSpan(
+    val type: PiiType,
+    val alias: Alias,
+    val start: Int,
+    val end: Int,
+    val confidence: Double,
+    val outputStart: Int,
+    val outputEnd: Int
+) {
+    override fun toString(): String =
+        "MaskedSpan(type=$type, alias=$alias, start=$start, end=$end, output=$outputStart..$outputEnd)"
 }
 
 /** The result of masking one piece of text. */
