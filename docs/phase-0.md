@@ -41,3 +41,9 @@ pinned versions, on any machine.
 features are tested and benchmarked. It does not set the minimum
 requirements; the minimum SDK and the model choice for smaller phones are
 decided separately (see ADR 0003).
+
+## Acceptance record
+
+| # | Result | Evidence |
+| --- | --- | --- |
+| 2.6 | Met (launch confirmed) | 2026-12-11: the owner reported the app installed on the Galaxy S24+ and showing its Phase 0 screen ("Chats Made Easier. Phase 0 build. Nothing to analyse yet."). Three crash-free cold launches were not separately reported |
