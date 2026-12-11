@@ -390,3 +390,130 @@ whose first and last times are equal (valid), and a message printed with
 - **Technical debt:** `Fingerprint` and `MaskedMessage.fingerprint` are unused
   until v1.1 incremental imports. `MessageKind` coverage of WhatsApp's system
   lines is defined by the parser fixtures in step 4.
+
+## 9. Module `:core:parser` (Phase 1, step 4)
+
+### Purpose
+
+Turns the text of a WhatsApp export into `RawMessage` objects plus an
+`ImportReport`. Pure Kotlin, no Android, depends only on `:core:model`.
+Nothing here masks or stores anything: that is steps 5 to 8. Decision record:
+[ADR 0009](docs/adr/0009-two-pass-streaming-parser.md).
+
+### Files
+
+All under `core/parser/src/main/kotlin/io/github/swastikamondal24/chatsmadeeasier/core/parser/`.
+
+| File | Responsibility |
+| --- | --- |
+| `WhatsAppParser.kt` | The only entry point. Runs pass 1 and pass 2, builds the `ImportReport`, reports progress and checks for cancellation every 1,000 lines |
+| `ParseOutcome.kt` | Public result types: `Success`, `NeedsDateOrder` (with both readings), `Unsupported` (empty, not an export, year-first, conflicting), plus the `MessageSink` and `ProgressListener` callbacks |
+| `BoundedLineReader.kt` | Reads lines with any line ending, drops a leading BOM, and cuts lines over 64 KB so one huge line cannot exhaust memory |
+| `HeaderGrammar.kt` | Regexes for Android (`23/04/26, 21:05 - `) and iOS (`[23/04/2026, 21:05:12] `) headers. Tolerates no-break spaces, the narrow no-break space before AM/PM, direction marks, and Hindi AM/PM words. Reads shape only |
+| `TimestampParser.kt` | Turns header numbers into a `LocalDateTime` or null (31/02, 13 PM, 24:00). Handles 12 AM = midnight and 12 PM = noon. No time zone |
+| `FormatDetector.kt` | Pass 1. Picks the majority header style, the clock (12h if most headers have AM/PM), and the date order for the whole file from lines like "23/04" that can only be read one way |
+| `SenderDirectory.kt` | Counts every possible sender name in pass 1 so "Dr: Rao: hello" splits as sender "Dr: Rao" when that name recurs |
+| `MessageClassifier.kt` | A table of English WhatsApp phrases: media omitted, deleted, missed calls, and group notices (joined, left, subject changed, ...). Also strips `<This message was edited>` |
+| `RecordAssembler.kt` | Pass 2. The state machine that groups lines into messages, handles tentative header-like lines and impossible dates, and counts everything for the report |
+
+Fixtures are in `testing/fixtures/chats/`: 13 synthetic exports, 7 of them with
+a hand-written `.expected.tsv` (one row per message: sequence, time,
+precision, sender, kind, status, source lines, text with `\n` escaped).
+
+### How the pieces fit
+
+```
+openText() --pass 1--> BoundedLineReader -> HeaderGrammar -> FormatDetector (+ SenderDirectory)
+                                     decides: style, clock, date order (or asks / refuses)
+openText() --pass 2--> BoundedLineReader -> HeaderGrammar -> TimestampParser
+                                     -> MessageClassifier -> RecordAssembler -> MessageSink
+                                                                    \-> ImportReport
+```
+
+How a header line is decided in pass 2:
+
+1. Wrong style (for example an iOS line inside an Android export): plain text,
+   part of the message before it.
+2. Impossible date: counted as failed; the line is kept inside the previous
+   message, which becomes AMBIGUOUS. Before the first message it is an orphan.
+3. Has a sender: a message. The classifier picks TEXT, MEDIA_OMITTED, DELETED
+   or CALL_EVENT, or a group notice on iOS (text starting with U+200E).
+4. No sender and matches a known notice: a system record, sender null.
+5. No sender and matches nothing: *tentative*. When the next certain record
+   arrives, if the tentative time sits between its neighbours it becomes an
+   UNKNOWN record marked AMBIGUOUS; if it is out of order it was typed text and
+   is joined to the previous message, unchanged.
+
+### Kotlin concepts introduced
+
+| Kotlin | What it means | Python / C++ equivalent |
+| --- | --- | --- |
+| `sealed interface ParseOutcome` with `data class Success(...) : ParseOutcome` | A closed set of result types. `when (outcome)` must handle every one, or it does not compile | A `Union[Success, NeedsDateOrder, Unsupported]` that the type checker forces you to exhaust; `std::variant` + `std::visit` |
+| `data object Conflicting` | A single-instance case of a sealed type, with a readable `toString` | A module-level sentinel; a singleton |
+| `fun interface MessageSink { fun accept(m: RawMessage) }` | An interface with one method, so a lambda can be passed: `MessageSink { list.add(it) }` | A `Callable[[RawMessage], None]`; `std::function<void(RawMessage)>` |
+| `object HeaderGrammar` | A singleton: one instance, created on first use | A module with functions; a class with only `static` members |
+| `when { cond -> a; else -> b }` | `if/else if` chain that returns a value | `a if cond else b`, chained; `switch` that yields |
+| `val x = expr ?: return foo` | "If `expr` is null, return `foo` from the function now" | `x = expr; if x is None: return foo` |
+| `reader.use { ... }` | Closes the reader afterwards, even on an exception | `with open(...) as f:`; RAII |
+| `private inline fun readLines(..., onLine: (Line, Int) -> Unit)` | The function body and lambda are pasted into the caller, so calling the lambda per line costs nothing | A C++ template taking a functor |
+| `buildString { append(...) }` (tests) | Builds a String with a `StringBuilder` in scope | `"".join(parts)`; `std::ostringstream` |
+| `generateSequence { reader.next() }` (tests) | A lazy sequence that stops at the first null | A generator with `iter(callable, None)` |
+| `HashMap.getOrPut(key) { default }` | Get, or insert and return the default | `dict.setdefault(key, default)` |
+| `"‎"` | A Unicode escape. Source files stay plain ASCII so invisible characters are visible in review | `"‎"` in Python |
+
+### How to test
+
+```sh
+./gradlew :core:parser:test
+```
+
+Expected: `BUILD SUCCESSFUL`, 32 tests in five classes. The performance test
+prints `Parsed 50,000 messages in N ms` (about 270 ms on my CI-like machine;
+the budget is 2,000 ms). To run one class: `./gradlew :core:parser:test --tests '*GoldenFixturesTest'`.
+
+| Test class | What it checks |
+| --- | --- |
+| `GoldenFixturesTest` | Each fixture against its hand-written `.expected.tsv`, plus report counts |
+| `OutcomeTest` | Empty, not-an-export, year-first, conflicting dates, the date-order question and answer, cancellation, progress |
+| `ComponentsTest` | Line endings and BOM, line truncation, header shapes, impossible times, classifier phrases, sender names with colons |
+| `RoundTripTest` | 60 random chats (3 styles x 20 fixed seeds x 200 messages) rendered to text and parsed back unchanged |
+| `RobustnessTest` | 500 random strings and 650 mutated fixtures never crash or break invariants; 200 KB lines and 1.5 MB messages are cut and marked PARTIAL; 50,000 messages under 2 s |
+
+To debug a fixture by hand, add a test that calls
+`ParserTestSupport.parseFixture("synthetic_x.txt")` and prints
+`ParserTestSupport.toRow(it)` for each message.
+
+### Edge cases covered
+
+Midnight and noon in 12h clocks, the narrow no-break space before AM/PM,
+two-digit years, `.` and `-` date separators, 29 February in leap and
+non-leap years, CRLF and lone CR line endings, a byte-order mark, multi-line
+messages whose lines contain ": " or look like headers, a group subject that
+contains ": ", iOS notices after U+200E, media, deleted and edited messages,
+Bengali and Hinglish text, lines before the first message, impossible dates,
+and inputs that are empty, prose, year-first or contradictory.
+
+### Flags
+
+- **Security:** the parser handles untrusted text, so every unbounded input
+  is capped: 64 KB per line and 1,000,000 characters per message, both marked
+  PARTIAL. The regexes are anchored and have no nested quantifiers, so they
+  run in linear time (no ReDoS). Fuzzing found one bug before merge: an
+  impossible date before the first message was counted twice, which crashed
+  the report check; fixed, with a regression test.
+- **Privacy:** `RawMessage` holds real names and text in memory only and
+  prints redacted. The parser logs nothing.
+- **Performance:** two passes read the text twice but keep memory flat.
+  About 270 ms for 50,000 messages on a desktop JVM; expect several times that
+  on a phone. To be measured on the S24+ in step 7.
+- **Technical debt:**
+  - **Hindi system notices are not included.** I could not verify the exact
+    strings a Hindi-locale phone writes, and guessed strings would misread real
+    messages. Hindi chats still parse (dates, Hindi AM/PM words, senders, text);
+    only Hindi notices such as "joined" come out as UNKNOWN + AMBIGUOUS. Fix:
+    add rows to `MessageClassifier` from a synthetic copy of a real Hindi
+    export's notices. This deviates from the approved design, which listed Hindi.
+  - Year-first dates (`2026-04-23`) are refused with `YEAR_FIRST_DATES`.
+  - A sender whose name contains ": " and who sent only one message is split
+    at the first ": ".
+  - The tentative-line rule is a heuristic; its records are marked AMBIGUOUS.

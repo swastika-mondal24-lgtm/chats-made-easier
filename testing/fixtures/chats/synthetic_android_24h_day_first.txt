@@ -1,0 +1,13 @@
+23/04/2026, 21:05 - Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them. Learn more.
+23/04/2026, 21:05 - Asha created group "Trip plan"
+23/04/2026, 21:06 - Asha added Ravi
+23/04/2026, 21:07 - Asha: Hello everyone
+23/04/2026, 21:08 - Ravi: Hi! Plan:
+1. Train at 6
+2. Breakfast: idli
+23/04/2026, 21:09 - Ravi: <Media omitted>
+24/04/2026, 07:30 - Asha: This message was deleted
+24/04/2026, 07:31 - Asha: Fixed the time <This message was edited>
+24/04/2026, 07:32 - Asha changed the subject from "Trip plan" to "Trip: Goa"
+05/05/2026, 18:00 - Ravi: Missed voice call
+05/05/2026, 18:01 - Ravi left

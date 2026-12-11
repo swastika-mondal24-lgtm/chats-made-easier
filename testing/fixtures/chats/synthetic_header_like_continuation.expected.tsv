@@ -1,0 +1,5 @@
+# sequence	dateTime	precision	sender	kind	parseStatus	sourceLines	text
+0	2026-04-14T09:00	MINUTE	Asha	TEXT	VALID	1..2	Reminder copied from last year:\n14/04/2025, 18:30 - meet at the gate
+1	2026-04-14T09:01	MINUTE	Ravi	TEXT	VALID	3..3	Thanks
+2	2026-04-14T09:02	MINUTE	-	UNKNOWN	AMBIGUOUS	4..4	unexpected line
+3	2026-04-14T09:03	MINUTE	Asha	TEXT	VALID	5..5	ok
