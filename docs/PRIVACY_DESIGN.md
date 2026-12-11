@@ -14,9 +14,12 @@ document disagree, that is a bug in one of them.
 3. **Two independent checks.** `PrivacyShield` masks; a separately written
    `ResidualPiiScanner` re-checks. A hit keeps that message away from every model.
 4. **Least data.** Only the messages a task needs are given to a model.
-5. **Honest claims.** The app removes direct identifiers. It never claims a
-   chat is anonymous, because context ("the only third-year from my
-   department") can still identify someone.
+5. **Honest claims.** Masking is *pseudonymisation*, not anonymisation. The
+   app removes the direct identifiers it can detect. It never claims a chat is
+   anonymous or that every name is found, because context ("the only third-year
+   from my department") can still identify someone, and names not known to the
+   app ("tell R", "my professor") are not detected. Separate aliases per chat
+   remove one easy link between chats; they do not make chats unlinkable.
 6. **User control.** The user chooses save or forget per chat, can delete any
    chat, and can delete everything.
 
@@ -98,10 +101,34 @@ Prompts treat chat content as untrusted data (see THREAT_MODEL, prompt injection
 - Anthropic's data-retention terms apply to what is sent, and the app's privacy
   policy says so.
 
+## Masking (Phase 1, step 5)
+
+Implemented in `:core:privacy`; design in [ADR 0010](adr/0010-hybrid-privacy-engine.md).
+
+- **What is masked.** 26 categories. Always masked, whatever the policy:
+  names of participants and nicknames, phones, emails, URLs, UPI IDs, Aadhaar,
+  PAN, cards, card expiry, bank accounts, OTPs, passwords/PINs/CVVs, API keys
+  and tokens, transaction references, dates of birth, passport, voter ID and
+  driving-licence numbers. Masked by default but optional: IFSC, vehicle plates,
+  GPS coordinates, addresses (PIN codes, house numbers), handles, student or
+  employee or patient IDs, and any other long number. Visible by default but
+  optional: personal amounts such as salary or balance.
+- **What stays visible.** Ordinary dates, times and amounts, so statistics and
+  summaries still work. A date after "DOB" or an expiry after "valid thru" is masked.
+- **Fail-closed.** If masking a message fails, the import stops. No code path
+  passes raw text onward.
+- **Aliases.** Stable within a chat, separate across chats. The tag map is
+  in memory during import and stored only in the encrypted database (save mode).
+
 ## Known limits
 
-- Masking is pattern- and name-based; unusual nicknames can be missed. Users
-  can add nicknames to hide.
+- Masking is pattern- and dictionary-based. Names that are not participants or
+  user-added nicknames are not found; nor are indirect references. A future
+  on-device NER detector can plug into the same interface.
+- Names that are also common words ("May", "Rose") are masked when capitalised,
+  even when they mean the month or the flower: privacy wins over readability.
+- Detection quality is measured on synthetic, self-written fixtures; real-world
+  recall is unknown until tested on real chats on the phone (never in the repo).
 - WhatsApp's own exported file stays wherever the user saved or shared it.
 - A rooted or compromised phone can read app memory; the design protects data
   at rest and in transit, not against a fully compromised device.

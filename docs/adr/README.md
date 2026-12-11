@@ -19,3 +19,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0007](0007-no-network-permission-until-needed.md) | No network permission or third-party SDKs until a feature needs them | Accepted |
 | [0008](0008-separate-raw-and-masked-message-types.md) | Separate raw and masked message types, enforced by the compiler | Accepted |
 | [0009](0009-two-pass-streaming-parser.md) | Parse exports in two streaming passes, deciding the format per file | Accepted |
+| [0010](0010-hybrid-privacy-engine.md) | Hybrid, fail-closed privacy engine with context-aware detection | Accepted |
