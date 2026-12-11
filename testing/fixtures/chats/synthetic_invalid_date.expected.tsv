@@ -1,0 +1,3 @@
+# sequence	dateTime	precision	sender	kind	parseStatus	sourceLines	text
+0	2026-02-14T10:00	MINUTE	Asha	TEXT	AMBIGUOUS	2..4	Valentine plans\n31/02/2026, 10:05 - Ravi: impossible date\nstill part of it
+1	2026-02-14T10:10	MINUTE	Ravi	TEXT	VALID	5..5	ok

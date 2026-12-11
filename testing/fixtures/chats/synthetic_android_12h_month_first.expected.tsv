@@ -1,0 +1,5 @@
+# sequence	dateTime	precision	sender	kind	parseStatus	sourceLines	text
+0	2026-04-23T00:00	MINUTE	Kabir	TEXT	VALID	1..1	Midnight snack?
+1	2026-04-23T12:00	MINUTE	Meera	TEXT	VALID	2..2	Lunch at noon
+2	2026-04-23T13:15	MINUTE	Kabir	TEXT	VALID	3..4	ok\nsee you there
+3	2026-12-04T21:05	MINUTE	Meera	TEXT	VALID	5..5	December plans

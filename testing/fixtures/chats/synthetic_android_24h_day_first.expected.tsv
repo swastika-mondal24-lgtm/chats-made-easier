@@ -1,0 +1,12 @@
+# sequence	dateTime	precision	sender	kind	parseStatus	sourceLines	text
+0	2026-04-23T21:05	MINUTE	-	SECURITY_EVENT	VALID	1..1	Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them. Learn more.
+1	2026-04-23T21:05	MINUTE	-	GROUP_UPDATE	VALID	2..2	Asha created group "Trip plan"
+2	2026-04-23T21:06	MINUTE	-	MEMBER_JOINED	VALID	3..3	Asha added Ravi
+3	2026-04-23T21:07	MINUTE	Asha	TEXT	VALID	4..4	Hello everyone
+4	2026-04-23T21:08	MINUTE	Ravi	TEXT	VALID	5..7	Hi! Plan:\n1. Train at 6\n2. Breakfast: idli
+5	2026-04-23T21:09	MINUTE	Ravi	MEDIA_OMITTED	VALID	8..8	<Media omitted>
+6	2026-04-24T07:30	MINUTE	Asha	DELETED	VALID	9..9	This message was deleted
+7	2026-04-24T07:31	MINUTE	Asha	TEXT	VALID	10..10	Fixed the time
+8	2026-04-24T07:32	MINUTE	-	GROUP_UPDATE	VALID	11..11	Asha changed the subject from "Trip plan" to "Trip: Goa"
+9	2026-05-05T18:00	MINUTE	Ravi	CALL_EVENT	VALID	12..12	Missed voice call
+10	2026-05-05T18:01	MINUTE	-	MEMBER_LEFT	VALID	13..13	Ravi left

@@ -30,3 +30,4 @@ rootProject.name = "chats-made-easier"
 // Each include is a module (ADR 0006: modules are added when their step needs them).
 include(":app")
 include(":core:model")
+include(":core:parser")

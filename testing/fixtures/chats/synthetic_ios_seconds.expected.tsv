@@ -1,0 +1,8 @@
+# sequence	dateTime	precision	sender	kind	parseStatus	sourceLines	text
+0	2026-04-23T21:05:12	SECOND	-	SECURITY_EVENT	VALID	1..1	Messages and calls are end-to-end encrypted.
+1	2026-04-23T21:05:30	SECOND	-	MEMBER_JOINED	VALID	2..2	Asha added Ravi
+2	2026-04-23T21:06:01	SECOND	Asha	TEXT	VALID	3..3	Hello
+3	2026-04-23T21:06:45	SECOND	Ravi	MEDIA_OMITTED	VALID	4..4	image omitted
+4	2026-04-23T21:07	SECOND	Asha	MEDIA_OMITTED	VALID	5..5	<attached: 00000003-PHOTO.jpg>
+5	2026-04-23T21:08:10	SECOND	Ravi	CALL_EVENT	VALID	6..6	Missed voice call
+6	2026-04-24T08:00	SECOND	Asha	TEXT	VALID	7..7	Edited text
