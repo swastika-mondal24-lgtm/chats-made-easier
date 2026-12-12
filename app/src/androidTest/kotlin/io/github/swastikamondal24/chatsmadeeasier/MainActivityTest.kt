@@ -9,9 +9,12 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 
 /** The activity's own duties: secure window, launcher start, and checking incoming shares. */
@@ -19,7 +22,13 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
     // An empty rule: the activity under test is started by ActivityScenario with our own intent.
-    @get:Rule val compose = createEmptyComposeRule()
+    val compose = createEmptyComposeRule()
+
+    // A hung test fails after 2 minutes with the stuck thread's stack, instead of
+    // stalling the whole CI job. Outermost, so it also covers the Compose rule.
+    @get:Rule val rules: RuleChain = RuleChain
+        .outerRule(Timeout.builder().withTimeout(120, TimeUnit.SECONDS).withLookingForStuckThread(true).build())
+        .around(compose)
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 

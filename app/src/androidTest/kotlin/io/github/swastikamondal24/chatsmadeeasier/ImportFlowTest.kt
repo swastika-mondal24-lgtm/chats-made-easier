@@ -15,8 +15,11 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.AppRoot
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.util.concurrent.TimeUnit
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 
 /**
@@ -30,7 +33,13 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ImportFlowTest {
-    @get:Rule val compose = createComposeRule()
+    val compose = createComposeRule()
+
+    // A hung test fails after 2 minutes with the stuck thread's stack, instead of
+    // stalling the whole CI job. Outermost, so it also covers the Compose rule.
+    @get:Rule val rules: RuleChain = RuleChain
+        .outerRule(Timeout.builder().withTimeout(120, TimeUnit.SECONDS).withLookingForStuckThread(true).build())
+        .around(compose)
 
     private val timeout = 20_000L
 
