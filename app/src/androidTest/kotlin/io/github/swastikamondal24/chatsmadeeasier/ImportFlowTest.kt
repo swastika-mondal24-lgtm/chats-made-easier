@@ -4,11 +4,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
 import io.github.swastikamondal24.chatsmadeeasier.importing.ImportViewModel
@@ -68,8 +67,10 @@ class ImportFlowTest {
 
         compose.waitUntilExactlyOneExists(hasTestTag("status_checked"), timeout)
         // Original view first: the person's words, on screen only.
-        compose.onAllNodesWithText("Asha Rao", substring = true).onFirst().assertExists()
+        // Small screens (API 29 emulator) show only the header at first: scroll the list.
+        compose.onNodeWithTag("messages").performScrollToNode(hasText("Asha Rao", substring = true))
         compose.onNodeWithTag("mode_masked").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("PHONE_1", substring = true), timeout)
+        compose.waitForIdle()
+        compose.onNodeWithTag("messages").performScrollToNode(hasText("PHONE_1", substring = true))
     }
 }

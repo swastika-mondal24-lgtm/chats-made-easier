@@ -78,7 +78,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        if (intent == null) return
+        if (intent == null || intent.getBooleanExtra(EXTRA_HANDLED, false)) return
+        // Reopened from Recents: the share it carries is old and its read grant has likely expired.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val clip = intent.clipData
         val clipUris = if (clip == null) emptyList() else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
         val stream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
@@ -95,7 +97,13 @@ class MainActivity : ComponentActivity() {
             is ShareCheck.Refused -> vm.refuseShare(check.reason)
             ShareCheck.NotAShare -> Unit
         }
-        // Drop the extras so a later recreation cannot import the same share again.
-        setIntent(Intent(Intent.ACTION_MAIN))
+        // Mark the share as used so it is never imported twice. The intent itself is kept:
+        // replacing it would change its identity (action, type), which Android and test
+        // tools use to match the activity to the intent that started it.
+        intent.putExtra(EXTRA_HANDLED, true)
+    }
+
+    private companion object {
+        const val EXTRA_HANDLED = "io.github.swastikamondal24.chatsmadeeasier.HANDLED"
     }
 }

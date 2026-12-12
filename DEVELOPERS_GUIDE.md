@@ -1378,6 +1378,11 @@ to keep originals; exports whose dates go backwards (date headers); rotation
 - **Performance:** originals roughly double the memory of an open chat (16M
   character budget). The dictionary walks all messages, off the main thread.
   The 50k-message S24+ benchmark is still to run.
+- **Debugging note:** never replace the Activity's intent with `setIntent(Intent(...))`
+  to "consume" a share. ActivityScenario (and Android in places) match an
+  activity to the intent that started it by action, type and component; a
+  new intent breaks that match ("Activity never becomes requested state").
+  The app marks the share handled with an extra instead.
 - **Technical debt:** navigation is a small hand-written back stack (no
   navigation library); free-form redaction by selecting text and identity
   merging are deferred; no screenshot regression tests yet.
