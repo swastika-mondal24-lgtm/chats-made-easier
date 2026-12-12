@@ -68,9 +68,8 @@ dependencies {
     implementation(project(":core:model"))
     // Step 9a: the import pipeline and review session (pure Kotlin modules).
     implementation(project(":core:ingestion"))
-    // Encrypted saved-chat storage (step 8). Packaged so CI checks the real
-    // release APK (permissions, 16 KB alignment of SQLCipher's native library);
-    // step 9a never opens it, saving arrives in 9b.
+    // Encrypted saved-chat storage (step 8), used for saved chats since step 9b
+    // (only through importing/StoreShelf.kt).
     implementation(project(":core:storage"))
 
     implementation(libs.androidx.activity.compose)

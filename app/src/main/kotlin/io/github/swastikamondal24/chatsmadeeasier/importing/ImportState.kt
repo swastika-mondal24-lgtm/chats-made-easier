@@ -10,6 +10,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewItem
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.TranscriptCandidate
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.UnsupportedImport
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
+import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.model.MaskedMessage
 import io.github.swastikamondal24.chatsmadeeasier.core.parser.DateOrderPreview
 
@@ -44,6 +45,15 @@ sealed interface Screen {
     data object Dictionary : Screen
 
     data object Insights : Screen
+
+    /** Step 9b: where should this chat go (new saved chat, add to one, or just look)? Asked before reading. */
+    data object ChooseDestination : Screen
+
+    /** Step 9b: what saving will do, then save. */
+    data object SaveChat : Screen
+
+    /** Step 9b: one saved chat, read from encrypted storage a page at a time. */
+    data object SavedChat : Screen
 }
 
 /** Why the problem screen is showing. Each has its own words and actions. */
@@ -105,8 +115,56 @@ class SessionState(
     val decisions: ReviewDecisions?
 )
 
+/** The saved-chat list as Home shows it. */
+sealed interface ShelfView {
+    /** This build has no storage (UI tests): viewing only. */
+    data object Off : ShelfView
+
+    data object Loading : ShelfView
+
+    /** Nothing saved yet. */
+    data object Empty : ShelfView
+
+    data class Ready(val chats: List<SavedChatSummary>) : ShelfView
+
+    data class Problem(val problem: ShelfProblem) : ShelfView
+}
+
+/** The save step. [plan] is null while it is being worked out. */
+@Immutable
+data class SaveView(
+    val destination: Destination,
+    val plan: SavePlan? = null,
+    val failure: SaveFailure? = null,
+    /** Messages the person left out in review: never saved. */
+    val leftOut: Int = 0,
+    /** Members whose names will be saved for the screen. */
+    val names: Int = 0
+)
+
+/** An open saved chat. Holds masked text and member names in memory only while open. */
+@Immutable
+data class SavedChatView(
+    val chatId: ChatId,
+    val title: String,
+    val total: Int,
+    val needsCheck: Boolean,
+    val names: Map<Alias, String> = emptyMap(),
+    val messages: List<SavedMessage> = emptyList(),
+    val endReached: Boolean = false,
+    val loading: Boolean = true,
+    val failed: Boolean = false
+)
+
 /** A short message shown once, at the bottom of the screen. */
 enum class Notice {
+    SAVED,
+    NOTHING_SAVED,
+    DELETED,
+    DELETED_ALL,
+    DELETE_FAILED,
+    CLOSED_FOR_PRIVACY,
+    SAVED_CHAT_GONE,
     CANCELLED,
     STILL_NEEDS_REVIEW,
     CHANGED_REFRESHED,
@@ -126,6 +184,14 @@ data class AppState(
     /** A review action or the final check is running. */
     val busy: Boolean = false,
     val notice: Notice? = null,
+    /** Saved chats (step 9b). */
+    val shelf: ShelfView = ShelfView.Off,
+    /** The save step, while it is showing. */
+    val save: SaveView? = null,
+    /** The open saved chat, if any. */
+    val saved: SavedChatView? = null,
+    /** Where the current import goes. */
+    val destination: Destination = Destination.JustLook,
     /** Number for the notice (for example how many messages still need review). */
     val noticeCount: Int = 0
 )

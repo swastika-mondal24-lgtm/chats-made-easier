@@ -25,12 +25,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.swastikamondal24.chatsmadeeasier.R
+import io.github.swastikamondal24.chatsmadeeasier.importing.Destination
 import io.github.swastikamondal24.chatsmadeeasier.importing.ImportViewModel
 import io.github.swastikamondal24.chatsmadeeasier.importing.Notice
 import io.github.swastikamondal24.chatsmadeeasier.importing.Screen
 import io.github.swastikamondal24.chatsmadeeasier.importing.UriImportSource
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ConversationScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DateOrderScreen
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DestinationScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DictionaryScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.HomeScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.InsightsScreen
@@ -38,6 +40,8 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ProblemScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ProgressScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ReportScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ReviewScreen
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SaveScreen
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SavedChatScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.TranscriptScreen
 
 /**
@@ -57,10 +61,16 @@ fun AppRoot(vm: ImportViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val resolver = LocalContext.current.contentResolver
     // The system file picker. It grants read access to the one file chosen, so no storage permission is needed.
+    // Set when the picker was opened from a saved chat ("Add a newer export"), so the import goes there.
+    var pickFor by remember { mutableStateOf<Destination?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.offer(UriImportSource(resolver, uri))
+        if (uri != null) vm.offer(UriImportSource(resolver, uri), pickFor)
+        pickFor = null
     }
-    val openPicker = { picker.launch(PICKER_TYPES) }
+    val openPicker = {
+        pickFor = null
+        picker.launch(PICKER_TYPES)
+    }
     var confirmClose by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
 
@@ -88,7 +98,48 @@ fun AppRoot(vm: ImportViewModel) {
             val session = state.session
             val requestClose = { confirmClose = true }
             when (val screen = state.screen) {
-                Screen.Home -> HomeScreen(onOpenExport = openPicker)
+                Screen.Home -> HomeScreen(
+                    onOpenExport = openPicker,
+                    shelf = state.shelf,
+                    onOpenChat = { vm.openSavedChat(it) },
+                    onRetry = vm::retryShelf,
+                    onDeleteAll = vm::deleteAllSaved
+                )
+
+                Screen.ChooseDestination -> DestinationScreen(
+                    state.shelf,
+                    state.busy,
+                    vm::chooseDestination,
+                    vm::cancelImport
+                )
+
+                Screen.SaveChat -> state.save?.let { save ->
+                    SaveScreen(
+                        save,
+                        state.busy,
+                        onSave = { vm.save() },
+                        onReplace = { vm.save(replace = true) },
+                        onSeparate = vm::saveAsSeparateChat,
+                        onOpenSaved = vm::openSavedTarget,
+                        onBack = { vm.back() }
+                    )
+                }
+
+                Screen.SavedChat -> state.saved?.let { saved ->
+                    SavedChatScreen(
+                        saved,
+                        state.view,
+                        onRevealAll = vm::setRevealAll,
+                        onAlias = vm::inspect,
+                        onLoadMore = vm::loadMoreSaved,
+                        onAddExport = {
+                            pickFor = Destination.Existing(saved.chatId)
+                            picker.launch(PICKER_TYPES)
+                        },
+                        onDelete = { vm.deleteSaved(saved.chatId) },
+                        onBack = { vm.back() }
+                    )
+                }
 
                 is Screen.Importing -> ProgressScreen(screen, vm::cancelImport)
 
@@ -104,7 +155,8 @@ fun AppRoot(vm: ImportViewModel) {
                         onReview = { vm.open(Screen.Review) },
                         onView = { vm.open(Screen.Conversation) },
                         onInsights = { vm.open(Screen.Insights) },
-                        onClose = requestClose
+                        onClose = requestClose,
+                        onSave = if (state.destination.saves) vm::openSave else null
                     )
                 }
 
@@ -131,7 +183,8 @@ fun AppRoot(vm: ImportViewModel) {
                         onUncover = vm::uncover,
                         onReview = { vm.open(Screen.Review) },
                         onDictionary = { vm.open(Screen.Dictionary) },
-                        onBack = { if (vm.backWouldCloseChat()) confirmClose = true else vm.back() }
+                        onBack = { if (vm.backWouldCloseChat()) confirmClose = true else vm.back() },
+                        onSave = if (state.destination.saves) vm::openSave else null
                     )
                 }
 
@@ -180,6 +233,13 @@ fun AppRoot(vm: ImportViewModel) {
 @Composable
 private fun noticeText(notice: Notice?, count: Int): String? = when (notice) {
     null -> null
+    Notice.SAVED -> pluralStringResource(R.plurals.notice_saved, count, count)
+    Notice.NOTHING_SAVED -> stringResource(R.string.notice_nothing_saved)
+    Notice.DELETED -> stringResource(R.string.notice_deleted)
+    Notice.DELETED_ALL -> stringResource(R.string.notice_deleted_all)
+    Notice.DELETE_FAILED -> stringResource(R.string.notice_delete_failed)
+    Notice.CLOSED_FOR_PRIVACY -> stringResource(R.string.notice_closed_privacy)
+    Notice.SAVED_CHAT_GONE -> stringResource(R.string.notice_saved_chat_gone)
     Notice.CANCELLED -> stringResource(R.string.notice_cancelled)
     Notice.STILL_NEEDS_REVIEW -> pluralStringResource(R.plurals.notice_still_open, count, count)
     Notice.CHANGED_REFRESHED -> stringResource(R.string.notice_refreshed)

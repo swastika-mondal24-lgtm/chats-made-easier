@@ -52,6 +52,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.components.QuietButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.ScreenTitle
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SectionLabel
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.TopBar
+import io.github.swastikamondal24.chatsmadeeasier.ui.lookup
 import io.github.swastikamondal24.chatsmadeeasier.ui.maskedText
 import io.github.swastikamondal24.chatsmadeeasier.ui.originalText
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.LocalAppColors
@@ -117,7 +118,9 @@ fun ConversationScreen(
     onUncover: (Long) -> Unit,
     onReview: () -> Unit,
     onDictionary: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Step 9b: set when this import goes to a saved chat. */
+    onSave: (() -> Unit)? = null
 ) {
     val rows = remember(session.messages) { rowsOf(session.messages) }
     val count = session.messages.size
@@ -134,7 +137,13 @@ fun ConversationScreen(
                 pluralStringResource(R.plurals.conversation_count, count, count)
             ),
             onBack = onBack
-        ) { OnDeviceBadge() }
+        ) {
+            if (onSave != null && session.verified) {
+                QuietButton(stringResource(R.string.save_chat), onSave, Modifier.testTag("open_save"))
+            } else {
+                OnDeviceBadge()
+            }
+        }
         Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             ScreenTitle(stringResource(R.string.conversation_title))
             StatusBanner(session, onReview, onDictionary)
@@ -366,7 +375,7 @@ private fun MaskedBody(
     onAlias: (Alias) -> Unit
 ) {
     val text = remember(m.maskedText, view.revealAll, view.revealed) {
-        maskedText(m.maskedText, display, view.revealAll, view.revealed, colors, onAlias)
+        maskedText(m.maskedText, display::lookup, view.revealAll, view.revealed, colors, onAlias)
     }
     Text(text, style = MaterialTheme.typography.bodyLarge)
 }

@@ -179,9 +179,20 @@ class ConversationStore(private val storage: SavedChatStorage) {
      * replace, pass [replace] = true: the saved chat's messages are swapped for
      * this export's in the same transaction. To keep the export separately
      * instead, prepare a [SaveTarget.NewChat] ticket and import again.
+     *
+     * [memberNames]: display names of the chat's members, by sender alias, for
+     * the screen (step 9b, ADR 0015). Only aliases that send messages in
+     * [conversation] are kept; anything else is dropped. A stored name is
+     * never overwritten by a later import.
      */
-    suspend fun save(ticket: SaveTicket, conversation: VerifiedConversation, replace: Boolean = false): SaveResult {
-        val result = guarded { db -> Outcome.Ok(saveLocked(db, ticket, conversation, replace)) }
+    suspend fun save(
+        ticket: SaveTicket,
+        conversation: VerifiedConversation,
+        replace: Boolean = false,
+        memberNames: Map<Alias, String> = emptyMap()
+    ): SaveResult {
+        val names = cleanNames(conversation, memberNames)
+        val result = guarded { db -> Outcome.Ok(saveLocked(db, ticket, conversation, replace, names)) }
         return when (result) {
             is Outcome.Ok -> result.value
             is Outcome.Error -> SaveResult.Failed(result.error)
@@ -198,6 +209,11 @@ class ConversationStore(private val storage: SavedChatStorage) {
             }
         }
         Outcome.Ok(deleted)
+    }
+
+    /** Display names of a saved chat's members, by alias (screen only; ADR 0015). Empty if none were saved. */
+    suspend fun memberNames(chatId: ChatId): Outcome<Map<Alias, String>> = guarded { db ->
+        Outcome.Ok(db.conversationDao().participantNames(chatId.value).associate { Alias(it.alias) to it.displayName })
     }
 
     /** The saved chats, newest first, updated live. Collect only while storage is open. */
@@ -307,7 +323,8 @@ class ConversationStore(private val storage: SavedChatStorage) {
         db: ChatDatabase,
         ticket: SaveTicket,
         conversation: VerifiedConversation,
-        replace: Boolean
+        replace: Boolean,
+        names: Map<String, String>
     ): SaveResult {
         val dao = db.conversationDao()
         if (dao.batchCount(ticket.batchId) > 0) return SaveResult.NotSaved(SavePreview.AlreadyImported)
@@ -357,9 +374,13 @@ class ConversationStore(private val storage: SavedChatStorage) {
             var ordinal = existingParticipants.size
             val newParticipants = ArrayList<ParticipantEntity>()
             for (alias in incoming.subList(from, incoming.size).mapNotNull { it.senderAlias?.value }.distinct()) {
-                if (known.add(alias)) newParticipants += ParticipantEntity(id, alias, ordinal++)
+                if (known.add(alias)) newParticipants += ParticipantEntity(id, alias, ordinal++, names[alias])
             }
             dao.insertParticipants(newParticipants)
+            // Members saved before 9b (no name yet) get one now; stored names are kept.
+            for (p in existingParticipants) {
+                names[p.alias]?.let { dao.setDisplayNameIfMissing(id, p.alias, it) }
+            }
 
             dao.insertAliasKeysIfNew(
                 conversation.aliasDigests.map {
@@ -424,6 +445,15 @@ class ConversationStore(private val storage: SavedChatStorage) {
 
     private enum class Mode { NEW, APPEND, REPLACE }
 
+    /** Keeps names only for aliases that send messages in [conversation]; trims and bounds them. */
+    private fun cleanNames(conversation: VerifiedConversation, names: Map<Alias, String>): Map<String, String> {
+        if (names.isEmpty()) return emptyMap()
+        val senders = conversation.messages.mapNotNullTo(HashSet()) { it.senderAlias }
+        return names.entries
+            .filter { (alias, name) -> alias in senders && name.isNotBlank() }
+            .associate { (alias, name) -> alias.value to name.trim().take(MAX_NAME_CHARS) }
+    }
+
     /** Thrown inside the transaction to roll it back. */
     private class ChangedSincePrepare : Exception(null, null, false, false)
 
@@ -448,6 +478,7 @@ class ConversationStore(private val storage: SavedChatStorage) {
 
     private companion object {
         const val MAX_PAGE = 500
+        const val MAX_NAME_CHARS = 200
         const val CHUNK = 1_000
 
         /** "Chat with PERSON_1, PERSON_2 and 3 others": built from aliases only. */

@@ -1386,3 +1386,97 @@ to keep originals; exports whose dates go backwards (date headers); rotation
 - **Technical debt:** navigation is a small hand-written back stack (no
   navigation library); free-form redaction by selecting text and identity
   merging are deferred; no screenshot regression tests yet.
+
+## 16. Saved chats (Phase 1, step 9b)
+
+Decision record: [ADR 0015](docs/adr/0015-saved-chats-and-member-names.md).
+
+### Purpose
+
+Step 9a let you look at a chat and forget it. Step 9b lets you keep a checked
+chat in the encrypted database from step 8, open it later, add newer exports
+to it, and delete it.
+
+### The flow
+
+```
+Share or pick export
+  -> ChooseDestination (New saved chat / Add to <chat> / Just look)
+       |  Add or New: ChatShelf.prepare() -> PreparedSave (wraps a SaveTicket)
+       |  options = prepared.optionsFor(...)   // alias history for "Add"
+  -> import + privacy check (9a, unchanged)
+  -> Report / Review (must finish: only a VerifiedConversation can be saved)
+  -> SaveChat: preview (New N / Adds N / Nothing new / Already saved / Needs a choice)
+  -> tap Save -> ChatShelf.save(prepared, verified, replace, memberNames)
+  -> Home, saved chat opens (Masked view, real member names)
+```
+
+### Files
+
+| File | Responsibility |
+|---|---|
+| `core/storage/.../Entities.kt` | `ParticipantEntity.displayName`, schema version 2 |
+| `core/storage/.../ChatDatabase.kt` | `AutoMigration(1 -> 2)`, `participantNames`, `setDisplayNameIfMissing` |
+| `core/storage/.../ConversationStore.kt` | `save(..., memberNames)` cleans names (senders only, trimmed, max 200 chars), `memberNames(chatId)` |
+| `app/.../importing/Saving.kt` | App-side types: `Destination`, `SavePlan`, `SaveOutcome`, `ShelfProblem`, `interface ChatShelf` |
+| `app/.../importing/StoreShelf.kt` | The only app file that touches storage: maps `ConversationStore` results to app types |
+| `app/.../importing/ImportViewModel.kt` | Destination, save and saved-chat actions |
+| `app/.../ui/screens/HomeScreen.kt` | Saved-chat list, storage problem card, delete all with typed DELETE |
+| `app/.../ui/screens/SavingScreens.kt` | Destination, Save and SavedChat screens |
+| `app/src/test/.../SavingFlowTest.kt` | 11 JVM tests of the whole flow with a fake shelf |
+
+### Kotlin and Android concepts
+
+- **Interface + fake (`ChatShelf`)**: like an abstract base class in C++ or a
+  `Protocol` in Python. The view model only knows the interface, so tests pass
+  a `FakeShelf` that keeps chats in a map, and the app passes `StoreShelf`.
+  `ChatShelf.NONE` is a companion-object constant, like a `static const` instance.
+- **Opaque handle (`PreparedSave`)**: the view model holds it but cannot look
+  inside; only `StoreShelf` can unwrap the `SaveTicket`. Same idea as a C file
+  handle (`FILE*`).
+- **Room `AutoMigration`**: Room compares the committed schema JSON for
+  versions 1 and 2 and generates the `ALTER TABLE ... ADD COLUMN` for you. The
+  JSON files in `core/storage/schemas` must be committed; CI checks this.
+- **Paging by hand**: the saved chat loads 500 messages at a time when the list
+  gets within 20 items of the end (`LazyListState.layoutInfo`). We did not add
+  the Paging 3 library: one more dependency for one screen.
+
+### Alternatives and why not
+
+- A separate `SavedChatsViewModel`: cleaner on paper, but the import, save and
+  saved-chat screens share one back stack and one timeout; splitting needs a
+  navigation library or shared state. Kept one view model; revisit when
+  analysis screens arrive (technical debt, flagged).
+- Guessing the target chat from the title: wrong merges are silent and hard to
+  undo. The person chooses.
+
+### How to test
+
+- JVM: `./gradlew :app:testDebugUnitTest` (SavingFlowTest, 11 tests).
+- Device: `./gradlew :core:storage:connectedDebugAndroidTest` includes
+  `memberNamesAreSavedForSendersOnlyAndDeletedWithTheChat`.
+- On the S24+ (by hand):
+  1. Share a synthetic export, choose New saved chat, finish review, Save.
+     Expected: Home lists it with member names and message count.
+  2. Share the same export again, choose Add to that chat. Expected: "Nothing new".
+  3. Share a longer export of the same chat. Expected: "Adds N (M already saved)".
+  4. Open the saved chat, send the app to the background for 5+ minutes.
+     Expected: it closes with "Closed for privacy".
+  5. Delete all: the button stays disabled until you type DELETE.
+
+### Edge cases
+
+- Target chat deleted between choosing and saving: "That saved chat is gone".
+- Export overlaps but does not line up: Save offers Replace (confirmed) or
+  Save as a separate chat.
+- Storage key lost or device has no secure lock screen: card explains it;
+  you can still "Just look".
+
+### Flags
+
+- **Security**: member names are now at rest (encrypted). Names mentioned in
+  messages, numbers and emails are still never stored.
+- **Testing gap**: emulators have only software keystores, so the app save path
+  cannot run there with the default key policy; it is covered by JVM tests and
+  must be checked by hand on the S24+.
+- **Performance**: not measured yet. The 50k-message benchmark is the next step.

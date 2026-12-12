@@ -37,7 +37,9 @@ fun ReportScreen(
     onReview: () -> Unit,
     onView: () -> Unit,
     onInsights: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** Step 9b: set when this import goes to a saved chat. Shown once the chat passed every check. */
+    onSave: (() -> Unit)? = null
 ) {
     val summary = session.summary
     val open = session.review?.remaining ?: 0
@@ -111,6 +113,13 @@ fun ReportScreen(
                     Modifier.testTag("start_review")
                 )
                 SecondaryButton(stringResource(R.string.view_conversation), onView)
+            } else if (onSave != null && session.verified) {
+                PrimaryButton(stringResource(R.string.save_chat), onSave, Modifier.testTag("open_save"))
+                SecondaryButton(
+                    stringResource(R.string.view_conversation),
+                    onView,
+                    Modifier.testTag("view_conversation")
+                )
             } else {
                 PrimaryButton(stringResource(R.string.view_conversation), onView, Modifier.testTag("view_conversation"))
             }

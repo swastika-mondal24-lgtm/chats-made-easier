@@ -38,12 +38,25 @@ private val ALIAS_TOKEN = Regex("\\b[A-Z]+_[1-9][0-9]{0,5}\\b")
 const val HIDDEN_MARK = "\u2022\u2022\u2022\u2022\u2022\u2022"
 
 /**
+ * What the screen may show for a tag: its [value] (null when not kept, as for
+ * most values of a saved chat) and whether it is a secret that "show all"
+ * never reveals.
+ */
+class ShownValue(val value: String?, val secret: Boolean)
+
+/** Tag lookup for a temporary import: everything in the session's display layer. */
+fun LocalDisplay.lookup(alias: Alias): ShownValue? =
+    reveal(alias)?.let { ShownValue(it.value, it.risk == DisplayRisk.SECRET) }
+
+/**
  * Masked text with tappable aliases. With [revealAll], names and contact details
  * show their value instead; secrets only when in [revealed] (tapped one by one).
+ * [lookup] says which tags are ours and what may be shown; other text that
+ * merely looks like a tag stays plain.
  */
 fun maskedText(
     text: String,
-    display: LocalDisplay,
+    lookup: (Alias) -> ShownValue?,
     revealAll: Boolean,
     revealed: Set<Alias>,
     colors: TextColors,
@@ -52,16 +65,17 @@ fun maskedText(
     var cursor = 0
     for (m in ALIAS_TOKEN.findAll(text)) {
         val alias = runCatching { Alias(m.value) }.getOrNull() ?: continue
-        val value = display.reveal(alias) ?: continue // not one of ours: plain text
+        val shown = lookup(alias) ?: continue // not one of ours: plain text
         append(text.substring(cursor, m.range.first))
-        val show = alias in revealed || (revealAll && value.risk != DisplayRisk.SECRET)
+        val value = shown.value
+        val show = value != null && (alias in revealed || (revealAll && !shown.secret))
         val style = if (show) {
             SpanStyle(color = colors.revealed, fontWeight = FontWeight.Medium)
         } else {
             SpanStyle(color = colors.aliasText, background = colors.aliasBackground, fontWeight = FontWeight.SemiBold)
         }
         withLink(LinkAnnotation.Clickable(alias.value, TextLinkStyles(style)) { onAlias(alias) }) {
-            append(if (show) value.value else alias.value)
+            append(if (show) value else alias.value)
         }
         cursor = m.range.last + 1
     }

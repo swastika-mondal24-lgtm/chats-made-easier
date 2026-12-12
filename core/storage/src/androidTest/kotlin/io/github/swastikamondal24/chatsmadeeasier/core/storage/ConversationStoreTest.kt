@@ -7,6 +7,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportPipeline
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
+import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.storage.ConversationStore.Outcome
 import java.io.ByteArrayInputStream
@@ -217,5 +218,31 @@ class ConversationStoreTest {
     @Test
     fun anExistingTargetThatIsGoneIsNotFound() = runBlocking<Unit> {
         assertEquals(Outcome.Error(StoreError.NOT_FOUND), store.prepare(SaveTarget.Existing(ChatId.random())))
+    }
+
+    @Test
+    fun memberNamesAreSavedForSendersOnlyAndDeletedWithTheChat() = runBlocking<Unit> {
+        val t = ticket(SaveTarget.NewChat)
+        val conversation = import(export(*base), t)
+        val names = mapOf(
+            Alias("PERSON_1") to " Asha Rao ",
+            Alias("PERSON_2") to "Ravi Kumar",
+            // Not a sender in this chat: must be dropped.
+            Alias("PERSON_9") to "Nobody"
+        )
+        val saved = store.save(t, conversation, memberNames = names) as SaveResult.Saved
+        val stored = ok(store.memberNames(saved.chatId))
+        assertEquals(mapOf(Alias("PERSON_1") to "Asha Rao", Alias("PERSON_2") to "Ravi Kumar"), stored)
+
+        // A later import never overwrites a stored name.
+        val t2 = ticket(SaveTarget.Existing(saved.chatId))
+        val longer = import(export(*base, Triple(605, "Ravi Kumar", "on my way")), t2)
+        val appended = store.save(t2, longer, memberNames = mapOf(Alias("PERSON_2") to "Changed")) as SaveResult.Saved
+        assertEquals(1, appended.added)
+        assertEquals("Ravi Kumar", ok(store.memberNames(saved.chatId))[Alias("PERSON_2")])
+
+        assertTrue(ok(store.delete(saved.chatId)))
+        assertTrue(ok(store.memberNames(saved.chatId)).isEmpty())
+        assertEquals(0, db().conversationDao().rowsBelongingTo(saved.chatId.value))
     }
 }

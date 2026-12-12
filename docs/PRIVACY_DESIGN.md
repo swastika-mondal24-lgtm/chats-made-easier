@@ -209,6 +209,22 @@ Design in [ADR 0014](adr/0014-display-and-analysis-pathways.md).
   files or a share without a file are refused before any byte is read. The
   real bytes decide the format, not the declared MIME type.
 
+## Saved chats (Phase 1, step 9b)
+
+Design in [ADR 0015](adr/0015-saved-chats-and-member-names.md).
+
+- **Nothing is saved unless the person chooses it**, and only after the
+  privacy check passed for the whole chat. Left-out and unchecked messages and
+  original text are never written.
+- **What is stored:** masked messages, keyed digests, finding counts (step 8),
+  and, by the person's choice, the display names of the chat's members. No
+  phone numbers, emails, IDs or names mentioned inside messages.
+- **Names are for the screen only.** Message text and anything used for
+  analysis keep tags.
+- **Storage is created on the first save**, not when the app starts.
+- **Deleting** removes a chat with its names and digests; "Delete all" removes
+  every chat and the key, after the person types DELETE.
+
 ## Known limits
 
 - Masking is pattern- and dictionary-based. Names that are not participants or
