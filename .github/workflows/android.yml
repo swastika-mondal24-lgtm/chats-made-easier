@@ -42,6 +42,18 @@ jobs:
           expected=$(curl -fsSL "https://services.gradle.org/distributions/gradle-${version}-wrapper.jar.sha256")
           echo "${expected}  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
 
+      - name: Resolve plugins and dependencies (verbose network log on failure)
+        run: |
+          # Runs first, at --info level, so that if a download fails the log
+          # shows which repository answered what. Results are cached in
+          # ~/.gradle for the following steps.
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          if ! ./gradlew --no-daemon --info help > resolve.log 2>&1; then
+            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD " resolve.log | tail -200
+            tail -60 resolve.log
+            exit 1
+          fi
+
       - name: Build, unit tests, Android Lint and ktlint
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
@@ -66,6 +78,10 @@ jobs:
             git diff core/storage/schemas
             echo "::error::Database schema changed: commit core/storage/schemas"; exit 1
           fi
+
+      - name: Print the generated database schema
+        if: always()
+        run: find core/storage/schemas -name "*.json" -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
 
       - name: Upload the generated database schema
         if: always()
@@ -116,6 +132,18 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Resolve plugins and dependencies (verbose network log on failure)
+        run: |
+          # Runs first, at --info level, so that if a download fails the log
+          # shows which repository answered what. Results are cached in
+          # ~/.gradle for the following steps.
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          if ! ./gradlew --no-daemon --info help > resolve.log 2>&1; then
+            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD " resolve.log | tail -200
+            tail -60 resolve.log
+            exit 1
+          fi
+
       - name: Build the test APKs before the emulator starts
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
@@ -132,6 +160,21 @@ jobs:
           script: |
             adb shell getconf PAGE_SIZE
             JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon :core:storage:connectedDebugAndroidTest
+
+      - name: Print failed device tests
+        if: always()
+        run: |
+          # JUnit XML results, failures only, so they are readable in the log.
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("core/storage/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              root = ET.parse(path).getroot()
+              print(f"{path}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')}")
+              for case in root.iter("testcase"):
+                  for bad in list(case.findall("failure")) + list(case.findall("error")):
+                      print(f"--- FAILED {case.get('classname')}.{case.get('name')}")
+                      print((bad.text or bad.get("message") or "")[:3000])
+          PY
 
       - name: Keep the test report
         if: always()
