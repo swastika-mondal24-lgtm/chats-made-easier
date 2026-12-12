@@ -1,5 +1,7 @@
 package io.github.swastikamondal24.chatsmadeeasier
 
+import android.os.Looper
+import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -55,7 +57,36 @@ class ImportFlowTest {
         }.joinToString("").toByteArray()
     )
 
+    /**
+     * Diagnostics: if the test is still running after 60 s, log the main thread's
+     * stack every 5 s (tag MainWatch), so a UI that never goes idle shows what it is doing.
+     */
+    private fun startWatchdog(): Thread = Thread {
+        try {
+            Thread.sleep(60_000)
+            val main = Looper.getMainLooper().thread
+            repeat(8) {
+                Log.w("MainWatch", main.stackTrace.take(40).joinToString("\n  at ", prefix = "main: "))
+                Thread.sleep(5_000)
+            }
+        } catch (_: InterruptedException) {
+            // test finished
+        }
+    }.apply {
+        isDaemon = true
+        start()
+    }
+
     @Test fun importReviewMaskFinishAndView() {
+        val watchdog = startWatchdog()
+        try {
+            flow()
+        } finally {
+            watchdog.interrupt()
+        }
+    }
+
+    private fun flow() {
         val vm = ImportViewModel()
         compose.setContent { ChatsMadeEasierTheme { AppRoot(vm) } }
         compose.onNodeWithTag("open_export").assertExists()
