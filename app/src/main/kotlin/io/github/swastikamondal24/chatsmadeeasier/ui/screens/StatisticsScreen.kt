@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -132,7 +133,7 @@ private fun FoundCard(found: Found, onFind: (FindFilter) -> Unit) {
         for ((filter, count) in rows) {
             StatRow(
                 filterLabel(filter),
-                "%,d \u203A".format(count),
+                String.format(currentLocale(), "%,d \u203A", count),
                 Modifier
                     .clickable(enabled = count > 0, role = Role.Button) { onFind(filter) }
                     .heightIn(min = 48.dp)
@@ -149,7 +150,7 @@ private fun StatsBody(stats: ChatStats, names: Map<Alias, String>) {
 
     AppCard {
         SectionLabel(stringResource(R.string.stats_overview))
-        StatRow(stringResource(R.string.stats_messages), "%,d".format(stats.messages))
+        StatRow(stringResource(R.string.stats_messages), String.format(currentLocale(), "%,d", stats.messages))
         StatRow(stringResource(R.string.stats_members), stats.members.size.toString())
         val first = stats.first
         val last = stats.last
@@ -185,7 +186,7 @@ private fun StatsBody(stats: ChatStats, names: Map<Alias, String>) {
             description = stringResource(R.string.stats_peak_hour, peakHour)
         )
         Muted(stringResource(R.string.stats_by_weekday))
-        val locale = Locale.getDefault()
+        val locale = currentLocale()
         val days = DayOfWeek.entries
         val peakDay = days[stats.byWeekday.indices.maxByOrNull { stats.byWeekday[it] } ?: 0]
         Bars(
@@ -238,7 +239,7 @@ private fun MemberBlock(m: MemberStats, name: String) {
         Muted(
             stringResource(
                 R.string.stats_member_details,
-                "%.1f".format(m.averageWords),
+                String.format(currentLocale(), "%.1f", m.averageWords),
                 m.conversationsStarted,
                 m.media
             ) +
@@ -306,3 +307,7 @@ private fun durationText(d: Duration): String {
         else -> stringResource(R.string.duration_under_minute)
     }
 }
+
+/** The app's current locale, read so Compose redraws when it changes (lint: NonObservableLocale). */
+@Composable
+private fun currentLocale(): Locale = LocalConfiguration.current.locales[0]
