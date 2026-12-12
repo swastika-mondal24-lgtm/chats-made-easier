@@ -1,6 +1,8 @@
 package io.github.swastikamondal24.chatsmadeeasier.model
 
 import android.content.Context
+import android.os.StatFs
+import android.os.storage.StorageManager
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.LiteRtRuntime
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelRuntime
@@ -19,7 +21,19 @@ class AppModelManager(
     context: Context,
     private val runtime: ModelRuntime = LiteRtRuntime(File(context.cacheDir, "litertlm"))
 ) : ModelManager {
-    private val store = ModelStore(File(context.filesDir, "models"))
+    private val modelDir = File(context.filesDir, "models")
+    private val storage = context.getSystemService(StorageManager::class.java)
+    private val store = ModelStore(modelDir, freeSpace = ::allocatableBytes)
+
+    /**
+     * Space the app may use, counting cached files Android would clear for us
+     * (lint UsableSpace). Falls back to the plain free space if the storage
+     * service cannot answer (StatFs: the file system's own count).
+     */
+    private fun allocatableBytes(): Long = runCatching {
+        modelDir.mkdirs()
+        storage.getAllocatableBytes(storage.getUuidForPath(modelDir))
+    }.getOrElse { StatFs(modelDir.path).availableBytes }
 
     override val available = true
 

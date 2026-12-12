@@ -41,7 +41,12 @@ class ModelStore(
     private val dir: File,
     /** The accepted models; tests pass small made-up ones. */
     private val models: List<ModelSpec> = KnownModels.ALL,
-    private val freeSpace: () -> Long = { dir.usableSpace }
+    /**
+     * Bytes the app may still write. No default on purpose: on Android the
+     * right answer is StorageManager.getAllocatableBytes (it counts cache the
+     * system can clear), which needs a Context, so the app passes it in.
+     */
+    private val freeSpace: () -> Long
 ) {
     private val maxSize = models.maxOf { it.sizeBytes }
 
