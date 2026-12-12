@@ -2,9 +2,15 @@ package io.github.swastikamondal24.chatsmadeeasier
 
 import android.os.Looper
 import android.util.Log
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -111,9 +117,36 @@ class ImportFlowTest {
         // resource busy forever while the app's main thread sat idle, on both
         // emulators; the app itself was not busy. So the test does not scroll.)
         compose.onNodeWithTag("mode_masked").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("PHONE_1", substring = true), timeout)
+        waitWithTree(hasText("PHONE_1", substring = true))
         // Display-only reveal: tags turn back into the person's names on screen.
         compose.onNodeWithTag("reveal_all").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Asha Rao", substring = true), timeout)
+        waitWithTree(hasText("Asha Rao", substring = true))
+    }
+
+    /**
+     * Waits like waitUntilAtLeastOneExists, but on a timeout the failure carries
+     * what the screen showed (the semantics tree), so a CI log says why.
+     */
+    private fun waitWithTree(matcher: SemanticsMatcher) {
+        try {
+            compose.waitUntilAtLeastOneExists(matcher, timeout)
+        } catch (e: ComposeTimeoutException) {
+            val tree = compose.onAllNodes(isRoot()).fetchSemanticsNodes().joinToString("\n") { root ->
+                printTree(root)
+            }
+            Log.e("ImportFlowTree", tree)
+            throw AssertionError("${e.message}\nScreen:\n${tree.take(2500)}", e)
+        }
+    }
+
+    private fun printTree(node: SemanticsNode, depth: Int = 0): String = buildString {
+        val c = node.config
+        val parts = listOfNotNull(
+            c.getOrNull(SemanticsProperties.TestTag)?.let { "tag=$it" },
+            c.getOrNull(SemanticsProperties.Text)?.joinToString("|")?.let { "text=${it.take(80)}" },
+            c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("|")?.let { "desc=$it" }
+        )
+        if (parts.isNotEmpty()) append("  ".repeat(depth)).append(parts.joinToString(" ")).append('\n')
+        node.children.forEach { append(printTree(it, depth + 1)) }
     }
 }
