@@ -254,3 +254,14 @@ Design in [ADR 0016](adr/0016-on-phone-speed-test.md).
 - WhatsApp's own exported file stays wherever the user saved or shared it.
 - A rooted or compromised phone can read app memory; the design protects data
   at rest and in transit, not against a fully compromised device.
+
+## On-device model (Phase 2, step 12)
+
+Design in [ADR 0018](adr/0018-on-device-model.md).
+
+- Still no INTERNET permission: the person downloads the model file and picks it.
+- The file is not personal data, but it is stored app-private and is
+  excluded from backups like everything else.
+- Only files with a pinned SHA-256 are kept and run.
+- The speed check uses a made-up, already masked example, never a chat.
+- From step 13, prompts contain masked text only; names are restored on screen.

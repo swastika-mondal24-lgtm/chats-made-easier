@@ -1569,3 +1569,81 @@ four targets, flagged 0, "added by newer export: 1,000", no PROBLEM line.
   store would have deleted the first store's key on creation or reset.
 - **Tech debt**: no frame-time (jank) measurement yet.
 - **Performance**: targets are proposals until the first S24+ run.
+
+## 19. On-device model setup (Phase 2, step 12)
+
+Decision record: [ADR 0018](docs/adr/0018-on-device-model.md).
+
+### Purpose
+
+Add the language model that Phase 2 features run on, without giving the app
+internet access: the person picks a downloaded model file, the app checks it,
+keeps it privately, can delete it, and can measure its speed.
+
+### Architecture
+
+```
+Home "On-device model" -> ModelScreen
+  "Pick the model file" -> system file picker -> modelFileOf(uri): size + opener
+  -> ImportViewModel.installModel -> ModelManager.install (AppModelManager)
+     -> ModelStore.install: size known? free space? copy + SHA-256 -> pinned? rename : delete
+  "Check speed" -> ModelManager.speedCheck -> LiteRtRuntime.load (GPU, else CPU)
+     -> LocalModel.generate(fixed synthetic prompt) -> SpeedResult -> close
+```
+
+| File | Responsibility |
+|---|---|
+| `core/llm/.../KnownModels.kt` | Pinned models: file name, exact size, SHA-256, source, licence |
+| `core/llm/.../ModelStore.kt` | Install with hash check, one model at a time, delete; plain java.io |
+| `core/llm/.../LocalModel.kt` | The interface the app uses (`generate`, `cancel`, `close`) |
+| `core/llm/.../LiteRtRuntime.kt` | LiteRT-LM engine: GPU first, CPU fallback, one conversation per prompt |
+| `app/.../model/ModelManager.kt` | What the view model needs; `NONE` for tests; `SpeedResult` |
+| `app/.../model/AppModelManager.kt` | Real manager: files dir, cache dir, speed check |
+| `app/.../model/UriModelFile.kt` | Size and stream from a picked content URI |
+| `app/.../ui/screens/ModelScreen.kt` | States: none, copying, ready, refused; speed report |
+
+### Kotlin and Android concepts
+
+- **`AutoCloseable` + `use { }`**: Python `with`, C++ RAII. The model's
+  native memory is freed when the block ends, even on an error.
+- **`sealed interface InstallResult`**: a closed set of outcomes; `when`
+  must handle every one (like a Rust enum or a tagged union).
+- **`uses-native-library`**: lets the app load the phone's OpenCL driver for
+  the GPU. Not a permission; `required="false"` keeps the app installable.
+- **Content URI**: the picker hands a one-time readable handle, not a path.
+
+### Alternatives
+
+See ADR 0018 (in-app download, llama.cpp, Gemini Nano, unpinned files).
+
+### How to test
+
+- `./gradlew :core:llm:test` (6 tests: install, wrong byte refused with its
+  hash, unknown size refused before copying, no space, cancel, read error,
+  oversize file, pins well-formed).
+- `./gradlew :app:testDebugUnitTest` (ModelFlowTest: 4 tests with a fake model).
+- On the S24+:
+  1. Download `gemma-4-E2B-it.litertlm` from
+     huggingface.co/litert-community/gemma-4-E2B-it-litert-lm.
+  2. Home, "On-device model", "Pick the model file", choose it. Expect a
+     progress bar for the 2.6 GB copy, then "Ready".
+  3. "Check speed". Expect "Runs on: GPU", a load time, and a short English
+     summary of the made-up Hinglish example. Paste the numbers in the thread.
+  4. Pick any other file: expect "Not a supported model file" at once.
+
+### Edge cases
+
+- File picked from a cloud provider without a size: copied, then checked.
+- App killed while copying: the partial file is removed on the next visit.
+- Not enough space: refused before copying, with both numbers.
+- Phone without OpenCL: runs on CPU (slower); the report says which.
+
+### Flags
+
+- **Security**: hashes were read from Hugging Face's file listing on
+  2026-12-13; if Google re-uploads a file, the app refuses it until the pin
+  is updated (shown hash helps check).
+- **Performance**: loading takes seconds and hundreds of MB; never on the
+  main thread; closed right after use.
+- **Tech debt**: the speed check counts streamed pieces, close to but not
+  exactly tokens.

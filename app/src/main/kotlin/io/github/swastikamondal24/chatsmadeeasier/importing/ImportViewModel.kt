@@ -21,6 +21,8 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConvers
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.model.DateOrder
+import io.github.swastikamondal24.chatsmadeeasier.model.ModelFile
+import io.github.swastikamondal24.chatsmadeeasier.model.ModelManager
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +61,9 @@ class ImportViewModel(
     /** How long the app may stay in the background before an open chat is discarded. */
     private val backgroundTimeoutMillis: Long = 5 * 60 * 1000L,
     /** Saved-chat storage (step 9b). [ChatShelf.NONE] means viewing only. */
-    private val shelf: ChatShelf = ChatShelf.NONE
+    private val shelf: ChatShelf = ChatShelf.NONE,
+    /** The on-device model (step 12). [ModelManager.NONE] means none in this build. */
+    private val models: ModelManager = ModelManager.NONE
 ) : ViewModel() {
     private val _state = MutableStateFlow(AppState(shelf = if (shelf.available) ShelfView.Loading else ShelfView.Off))
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -78,6 +82,8 @@ class ImportViewModel(
     private var prepared: PreparedSave? = null
     private var shelfJob: Job? = null
     private var savedJob: Job? = null
+    private var modelJob: Job? = null
+    private val modelCancel = AtomicBoolean(false)
 
     init {
         if (shelf.available) loadShelf()
@@ -513,6 +519,66 @@ class ImportViewModel(
         savedJob = null
         _state.update { it.copy(saved = null, view = ViewPrefs()) }
         if (_state.value.screen == Screen.SavedChat) show(Screen.Home, clearStack = true)
+    }
+
+    // ---- on-device model (step 12) ----------------------------------------------
+
+    /** False in builds without a model (UI tests): Home hides the button. */
+    val hasModelSupport: Boolean get() = models.available
+
+    fun openModel() {
+        show(Screen.Model, clearStack = false)
+        if (modelJob?.isActive == true) return
+        _state.update { it.copy(model = it.model.copy(loading = true, result = null)) }
+        modelJob = viewModelScope.launch {
+            val spec = models.installed()
+            _state.update { it.copy(model = it.model.copy(loading = false, installed = spec)) }
+        }
+    }
+
+    /** Copies and checks a picked model file. Only one install or check at a time. */
+    fun installModel(file: ModelFile) {
+        if (modelJob?.isActive == true) return
+        modelCancel.set(false)
+        _state.update {
+            it.copy(model = it.model.copy(copying = 0, copyingOf = file.size, result = null, speed = null))
+        }
+        modelJob = viewModelScope.launch {
+            val result = models.install(
+                file,
+                onProgress = { bytes -> _state.update { it.copy(model = it.model.copy(copying = bytes)) } },
+                isCancelled = { modelCancel.get() }
+            )
+            val spec = models.installed()
+            _state.update {
+                it.copy(model = it.model.copy(copying = null, copyingOf = null, result = result, installed = spec))
+            }
+        }
+    }
+
+    fun cancelModelInstall() = modelCancel.set(true)
+
+    fun deleteModel() {
+        if (modelJob?.isActive == true) return
+        modelJob = viewModelScope.launch {
+            val deleted = models.delete()
+            _state.update {
+                it.copy(model = it.model.copy(installed = models.installed(), result = null, speed = null))
+            }
+            if (!deleted) notice(Notice.DELETE_FAILED)
+        }
+    }
+
+    /** Runs the fixed synthetic prompt and reports load time and speed. */
+    fun checkModelSpeed() {
+        if (modelJob?.isActive == true) return
+        _state.update { it.copy(model = it.model.copy(checking = true, speed = null, speedFailed = false)) }
+        modelJob = viewModelScope.launch {
+            val speed = models.speedCheck()
+            _state.update {
+                it.copy(model = it.model.copy(checking = false, speed = speed, speedFailed = speed == null))
+            }
+        }
     }
 
     // ---- display-only ------------------------------------------------------
