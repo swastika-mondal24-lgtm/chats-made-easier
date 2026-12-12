@@ -159,7 +159,10 @@ internal object EncryptedDatabaseOpener {
         override fun preKey(connection: CipherConnection) = Unit
 
         override fun postKey(connection: CipherConnection) {
-            connection.execute("PRAGMA secure_delete = ON", null, null)
+            // This PRAGMA returns its new value as a row, so SQLCipher requires a
+            // query method; `execute` would refuse it. 1 means it took effect.
+            val enabled = connection.executeForLong("PRAGMA secure_delete = ON", null, null)
+            check(enabled == 1L) { "secure_delete could not be enabled" }
         }
     }
 
