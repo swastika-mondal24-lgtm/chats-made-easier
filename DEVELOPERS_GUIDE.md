@@ -1743,3 +1743,102 @@ See ADR 0018 (in-app download, llama.cpp, Gemini Nano, unpinned files).
   main thread; closed right after use.
 - **Tech debt**: the speed check counts streamed pieces, close to but not
   exactly tokens.
+
+## 20. Assist: ask, decisions, replies, timetable, work split (Phase 2, step 13)
+
+Decision record: [ADR 0019](docs/adr/0019-assist-features.md).
+
+### Purpose
+
+Use the on-device model on the open chat: answer questions with sources,
+list the decisions the group made, draft replies in the chat's language,
+make a timetable, and share tasks among members by how active they are.
+
+### Architecture
+
+```
+Chat screen "Assist" -> ImportViewModel.openAssist -> ModelManager.load (kept while Assist is open)
+  Run -> assistInput() (the AnalysisInput door) -> within(period)
+      -> Assistant (core:assist)
+           ContextPicker: pick messages (keywords + tags, neighbours, 6,000-char budget)
+           Prompts: build the prompt (tags only, answer language, line format)
+           TextGenerator: the model (streams pieces to the screen)
+           Read: parse lines, drop citations and decisions not in the prompt
+      -> AssistView (masked) -> AssistScreen puts names back (Names.restore)
+  Share work -> WorkShare (exact counts, no model) -> optional announcement by the model
+```
+
+| File | Responsibility |
+|---|---|
+| `core/assist/.../Language.kt` | Hindi (Devanagari), Hinglish or English, by counting letters and common words |
+| `core/assist/.../Names.kt` | Typed member names to tags before the model; tags to names for the screen |
+| `core/assist/.../ChatContext.kt` | The numbered message lines a prompt contains, and number-to-message lookup |
+| `core/assist/.../ContextPicker.kt` | Which messages go into a prompt: relevant, recent, or all in slices |
+| `core/assist/.../Prompts.kt` | Every prompt, in one place |
+| `core/assist/.../Results.kt` | Result types and `Read`, the tolerant line parsers |
+| `core/assist/.../WorkShare.kt` | Activity per member and the weighted round-robin split |
+| `core/assist/.../Assistant.kt` | The five features end to end, given a `TextGenerator` |
+| `app/.../importing/ImportViewModel.kt` | Assist section: load, run, stop, release the model |
+| `app/.../ui/screens/AssistScreen.kt` | Tabs, inputs, streaming text, results, sensitive copy |
+
+### Kotlin and Android concepts used here
+
+- **`fun interface TextGenerator`** is an interface with one method, so a
+  lambda can implement it: `TextGenerator { prompt, onPiece -> ... }`.
+  Python: any callable with the right signature. C++: a `std::function`.
+- **`suspend fun`** can pause without blocking a thread, like `async def`.
+  `currentCoroutineContext().ensureActive()` between decision slices is the
+  check that makes Stop work between model calls (like checking a cancel flag).
+- **Lambdas returning lambdas** in `runAssist`: the background work returns
+  "how to change the state" (`(AssistView) -> AssistView`), which is applied
+  on the main thread. Python: returning a function from a function.
+- **`invokeOnCompletion`** runs code when a coroutine has really finished.
+  Used to close the engine only after the coroutine reading from it stops.
+- **`ClipDescription` extras**: the `IS_SENSITIVE` flag tells Android 13+
+  not to show the copied text in its clipboard preview.
+
+### Alternatives and why not
+
+- Embeddings for retrieval: second model, slower import, weak Hindi. Later.
+- JSON output: breaks often with 2-4B models. Line formats degrade gracefully.
+- Model-made work split: not repeatable, poor at counting. Code does it.
+
+### How to test
+
+JVM (no phone): `./gradlew :core:assist:test :app:testDebugUnitTest`.
+Expected: 23 tests in `:core:assist`, and `AssistFlowTest` (4) in the app.
+
+On the S24+ (model installed):
+1. Import a chat with "Just look", finish checks, open the chat, tap **Assist**.
+   Expected: "Loading the model" for a few seconds, then the tabs work.
+2. Ask "report kab hai?" in a Hinglish chat. Expected: a Hinglish answer
+   with [n] markers and a source list; tapping a source opens that message.
+3. Decisions, period "Last 30 days": progress "Parts read: x of y", then
+   dated rows. A long chat says "Covers messages from ...".
+4. Reply: pick "Which one is you?", optional wish. Expected: 3 drafts; Copy
+   puts names back. On Android 13+ the clipboard preview hides the text.
+5. Timetable: "exam study plan for next week". Expected: rows; rows the
+   model invented are marked "Suggested".
+6. Share work with no model installed: type tasks one per line. Expected:
+   the split, days active and messages per person; members who wrote
+   nothing listed separately. Tap a member to leave them out.
+7. Leave Assist and check memory in Android Studio's profiler: native memory
+   drops when the model closes.
+
+Edge cases: empty question (button disabled), a period with no messages
+("No messages to read"), a saved chat marked "Check again" (Assist refuses),
+model missing ("Set up the model"), a model error mid-answer ("stopped
+with an error"), Stop during decisions.
+
+### Flags
+
+- **Security:** text the person types that is not a member name (for example
+  a phone number in a question) reaches the model as typed. It stays on the
+  phone (no network), and is never stored. Recorded in PRIVACY_DESIGN.
+- **Performance:** decisions over a long period cost up to 8 model calls.
+  Loading the model takes seconds each time Assist opens; keeping it loaded
+  across screens would save that at the cost of hundreds of MB.
+- **Technical debt:** `ImportViewModel` is over 1,200 lines; Assist, search
+  and statistics should move into their own controllers. Prompt quality is
+  measured only by unit tests with a fake model; a small on-phone evaluation
+  set (synthetic chats with known answers) is the next step.

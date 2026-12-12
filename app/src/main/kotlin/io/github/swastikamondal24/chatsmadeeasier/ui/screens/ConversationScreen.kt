@@ -126,6 +126,8 @@ fun ConversationScreen(
     /** Step 11: statistics and search, offered once the checks are complete. */
     onStatistics: () -> Unit = {},
     onSearch: () -> Unit = {},
+    /** Step 13: Assist (the on-device model); null hides it (no model support in this build). */
+    onAssist: (() -> Unit)? = null,
     /** Step 11: scroll to this message (a search result), then call [onFocusShown]. */
     focus: Long? = null,
     onFocusShown: () -> Unit = {}
@@ -198,6 +200,13 @@ fun ConversationScreen(
                                 onStatistics,
                                 Modifier.testTag("open_stats")
                             )
+                            if (onAssist != null) {
+                                QuietButton(
+                                    stringResource(R.string.assist_open),
+                                    onAssist,
+                                    Modifier.testTag("open_assist")
+                                )
+                            }
                         }
                     }
                     if (!session.display.originalsAvailable) Muted(stringResource(R.string.original_unavailable))

@@ -6,6 +6,10 @@ import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindFilter
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Found
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Answer
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timeline
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timetable
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.WorkSplit
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportError
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportStage
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSummary
@@ -71,6 +75,9 @@ sealed interface Screen {
 
     /** Step 12: install, check and delete the on-device model. */
     data object Model : Screen
+
+    /** Step 13: ask, decisions, replies, timetable and work split with the on-device model. */
+    data object Assist : Screen
 }
 
 /** Why the problem screen is showing. Each has its own words and actions. */
@@ -238,6 +245,47 @@ data class ModelView(
     val speedFailed: Boolean = false
 )
 
+/** Step 13: the five things Assist does. */
+enum class AssistTab { ASK, DECISIONS, REPLY, TIMETABLE, SHARE }
+
+/** Whether the model is ready for Assist. Work sharing needs none of these. */
+enum class AssistModel { LOADING, READY, MISSING, FAILED }
+
+/**
+ * Step 13: the Assist screen. Like statistics, it is private to the open chat
+ * and dropped when the chat closes. Results hold masked text with tags; the
+ * screen puts names back only when drawing (and when copying).
+ */
+data class AssistView(
+    val names: Map<Alias, String>,
+    val tab: AssistTab = AssistTab.ASK,
+    /** Which messages the model may read, counted back from the last message. */
+    val period: Period = Period.ALL,
+    val model: AssistModel = AssistModel.LOADING,
+    val members: List<Alias> = emptyList(),
+    val me: Alias? = null,
+    val question: String = "",
+    val intent: String = "",
+    val request: String = "",
+    val tasks: String = "",
+    /** Members the person took out of the work split. */
+    val excluded: Set<Alias> = emptySet(),
+    val running: Boolean = false,
+    /** The reply as it streams in, before it is read into a result. */
+    val streaming: String = "",
+    /** Decisions: slices read so far, of how many. */
+    val progress: Pair<Int, Int>? = null,
+    /** A saved chat marked "Check again": no analysis until it is checked (ADR 0017). */
+    val needsCheck: Boolean = false,
+    val failed: Boolean = false,
+    val answer: Answer? = null,
+    val timeline: Timeline? = null,
+    val replies: List<String>? = null,
+    val timetable: Timetable? = null,
+    val split: WorkSplit? = null,
+    val announcement: String? = null
+)
+
 /** A short message shown once, at the bottom of the screen. */
 enum class Notice {
     SAVED,
@@ -283,5 +331,7 @@ data class AppState(
     /** Step 11: scroll the temporary chat to this message (a search result). */
     val conversationFocus: Long? = null,
     /** Step 12: the on-device model screen's state. */
-    val model: ModelView = ModelView()
+    val model: ModelView = ModelView(),
+    /** Step 13: Assist, while the open chat has it. */
+    val assist: AssistView? = null
 )

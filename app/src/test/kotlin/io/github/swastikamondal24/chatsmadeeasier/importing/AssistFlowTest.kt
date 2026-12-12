@@ -1,0 +1,181 @@
+package io.github.swastikamondal24.chatsmadeeasier.importing
+
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.KnownModels
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.LocalModel
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelSpec
+import io.github.swastikamondal24.chatsmadeeasier.model.ModelFile
+import io.github.swastikamondal24.chatsmadeeasier.model.ModelManager
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Step 13: Assist in the view model, against a fake model that records every
+ * prompt. Checks the privacy rule end to end: names typed by the person and
+ * names in the chat never reach the model; tags do.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AssistFlowTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private class FakeModel(private val reply: (String) -> String) : LocalModel {
+        val prompts = ArrayList<String>()
+        var closed = false
+        override val backend = "CPU"
+
+        override fun generate(prompt: String): Flow<String> {
+            prompts += prompt
+            return flowOf(*reply(prompt).chunked(4).toTypedArray())
+        }
+
+        override fun cancel() = Unit
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private class FakeModels(val model: FakeModel?) : ModelManager {
+        override val available = true
+        var loads = 0
+
+        override suspend fun installed(): ModelSpec? = model?.let { KnownModels.GEMMA_4_E2B }
+
+        override suspend fun install(file: ModelFile, onProgress: (Long) -> Unit, isCancelled: () -> Boolean) =
+            InstallResult.Failed
+
+        override suspend fun delete() = true
+
+        override suspend fun speedCheck() = null
+
+        override suspend fun load(): LocalModel? {
+            loads++
+            return model
+        }
+    }
+
+    private class Bytes(private val bytes: ByteArray) : ImportSource {
+        override val reopenable = true
+
+        override fun open(): InputStream = ByteArrayInputStream(bytes)
+    }
+
+    /** A synthetic Hinglish project chat between two made-up people. */
+    private val chat = Bytes(
+        listOf(
+            "Asha Rao: report kab submit karna hai?",
+            "Ravi Kumar: friday 5 pm tak",
+            "Asha Rao: graphs main bana dungi",
+            "Ravi Kumar: theek hai, tables mere"
+        ).mapIndexed { i, t -> "%02d/04/2026, 10:%02d - %s\n".format(13 + i, i, t) }.joinToString("").toByteArray()
+    )
+
+    private fun TestScope.openChat(models: ModelManager): ImportViewModel {
+        val vm = ImportViewModel(work = dispatcher, models = models)
+        vm.offer(chat)
+        advanceUntilIdle()
+        vm.chooseDestination(Destination.JustLook)
+        advanceUntilIdle()
+        vm.open(Screen.Conversation)
+        vm.openAssist()
+        advanceUntilIdle()
+        return vm
+    }
+
+    @Test fun `ask sends tags, shows sources, and closes the model on leaving`() = runTest(dispatcher) {
+        val model = FakeModel { "PERSON_1 makes the graphs [3]." }
+        val vm = openChat(FakeModels(model))
+        assertEquals(Screen.Assist, vm.state.value.screen)
+        assertEquals(AssistModel.READY, vm.state.value.assist!!.model)
+        assertEquals(2, vm.state.value.assist!!.members.size)
+
+        vm.setAssistQuestion("Who makes graphs, Asha or Ravi?")
+        vm.runAssist()
+        advanceUntilIdle()
+        val prompt = model.prompts.single()
+        assertFalse("names never reach the model", prompt.contains("Asha") || prompt.contains("Ravi"))
+        assertTrue(prompt.contains("PERSON_"))
+        val answer = vm.state.value.assist!!.answer!!
+        assertEquals(listOf(3), answer.sources.map { it.first })
+        assertFalse(vm.state.value.assist!!.running)
+
+        assertTrue(vm.back())
+        assertEquals(Screen.Conversation, vm.state.value.screen)
+        assertTrue("leaving Assist frees the model", model.closed)
+        assertTrue("results stay while the chat is open", vm.state.value.assist!!.answer != null)
+    }
+
+    @Test fun `work is shared without a model, and closing the chat drops Assist`() = runTest(dispatcher) {
+        val vm = openChat(FakeModels(null))
+        assertEquals(AssistModel.MISSING, vm.state.value.assist!!.model)
+        vm.setAssistTab(AssistTab.SHARE)
+        vm.setAssistTasks("slides\nreport\ndemo")
+        vm.shareWork()
+        advanceUntilIdle()
+        val split = vm.state.value.assist!!.split!!
+        assertEquals(3, split.assignments.sumOf { it.tasks.size })
+        assertEquals(2, split.assignments.size)
+
+        vm.toggleAssistExcluded(split.assignments.first().member)
+        vm.shareWork()
+        advanceUntilIdle()
+        assertEquals(1, vm.state.value.assist!!.split!!.assignments.size)
+
+        vm.closeChat()
+        assertNull("Assist results are private to the chat", vm.state.value.assist)
+    }
+
+    @Test fun `replies are written as me and decisions map to messages`() = runTest(dispatcher) {
+        val model =
+            FakeModel { p -> if (p.contains("decision")) "[2] | Report due Friday 5 pm" else "1. haan\n2. ok\n3. done" }
+        val vm = openChat(FakeModels(model))
+        val me = vm.state.value.assist!!.members.first()
+        vm.setAssistMe(me)
+        vm.setAssistTab(AssistTab.REPLY)
+        vm.runAssist()
+        advanceUntilIdle()
+        assertEquals(listOf("haan", "ok", "done"), vm.state.value.assist!!.replies)
+        assertTrue(model.prompts.last().contains("${me.value} (the person using this app)"))
+
+        vm.setAssistTab(AssistTab.DECISIONS)
+        vm.runAssist()
+        advanceUntilIdle()
+        val timeline = vm.state.value.assist!!.timeline!!
+        assertEquals(1, timeline.decisions.size)
+        assertEquals(1, timeline.read)
+    }
+
+    @Test fun `no Assist while messages still need review`() = runTest(dispatcher) {
+        val vm = ImportViewModel(work = dispatcher, models = FakeModels(FakeModel { "" }))
+        val spelledPhone = "call me on nine eight seven six five four three two one zero"
+        vm.offer(Bytes("13/04/2026, 10:00 - Asha Rao: $spelledPhone\n".toByteArray()))
+        advanceUntilIdle()
+        vm.chooseDestination(Destination.JustLook)
+        advanceUntilIdle()
+        vm.openAssist()
+        assertNull(vm.state.value.assist)
+        assertFalse(vm.state.value.screen == Screen.Assist)
+    }
+}

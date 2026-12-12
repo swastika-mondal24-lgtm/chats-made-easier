@@ -281,3 +281,19 @@ Design in [ADR 0018](adr/0018-on-device-model.md).
 - Only files with a pinned SHA-256 are kept and run.
 - The speed check uses a made-up, already masked example, never a chat.
 - From step 13, prompts contain masked text only; names are restored on screen.
+
+## Assist (Phase 2, step 13)
+
+- The model reads only masked messages from the analysis door (ADR 0014,
+  ADR 0017). A saved chat marked "Check again" is not read.
+- Names the person types (for example "what did Ravi say") are turned into
+  the member's tag before the prompt is built. Words that are not member
+  names, such as a number typed into a question, are passed as typed; they
+  stay on the phone because the model runs on the phone and has no network.
+- Answers, timelines, drafts and timetables are kept in memory only while the
+  chat is open, and are never saved. Names are put back on screen and in
+  copies only.
+- Copies are marked sensitive so Android 13 and later hide them from the
+  clipboard preview.
+- Work sharing uses exact message counts and active days per member, not the model.
+
