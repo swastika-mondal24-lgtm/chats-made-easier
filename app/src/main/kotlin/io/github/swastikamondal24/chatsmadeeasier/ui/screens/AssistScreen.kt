@@ -188,8 +188,9 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                 }
 
                 AssistTab.DECISIONS -> view.timeline?.let { timeline ->
-                    if (timeline.read < timeline.total && timeline.coveredFrom != null) {
-                        Muted(stringResource(R.string.assist_decisions_partial, dayOf(timeline.coveredFrom)))
+                    val from = timeline.coveredFrom
+                    if (timeline.read < timeline.total && from != null) {
+                        Muted(stringResource(R.string.assist_decisions_partial, dayOf(from)))
                     }
                     if (timeline.decisions.isEmpty()) Muted(stringResource(R.string.assist_decisions_none))
                     timeline.decisions.forEach { d ->
