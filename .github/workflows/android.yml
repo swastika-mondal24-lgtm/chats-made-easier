@@ -92,6 +92,22 @@ jobs:
             exit 1
           done
 
+      - name: Download the device-test runner's libraries for the cache
+        run: |
+          # The emulator jobs restore this job's cache. Without this step the
+          # device-test runner's own libraries were never in it, so each
+          # emulator job downloaded them and met HTTP 429 (see build.gradle.kts).
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon resolveDeviceTestTools 2>&1 | tee tools.log; test "${PIPESTATUS[0]}" -eq 0; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -q "status code 429" tools.log; then
+              echo "Rate limited by a repository (attempt $attempt); waiting 90 s"
+              sleep 90
+              continue
+            fi
+            exit 1
+          done
+
       - name: Check that the app requests no permissions
         run: |
           tools/ci/check_permissions.sh "$APP_ID" \

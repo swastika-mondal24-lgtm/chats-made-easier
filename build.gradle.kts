@@ -49,3 +49,21 @@ tasks.register<JavaExec>("ktlintFormat") {
 tasks.check {
     dependsOn(ktlintCheck)
 }
+
+// Device tests run through the Unified Test Platform, whose own libraries
+// (for example junit-platform-engine) Gradle downloads only when
+// connectedAndroidTest starts. The CI build job runs no device tests, so those
+// downloads never reached the shared CI cache and every emulator job fetched
+// them from Maven Central, which rate-limits (HTTP 429) GitHub runners.
+// The build job runs this task so the cache holds them.
+tasks.register("resolveDeviceTestTools") {
+    group = "help"
+    description = "Downloads the device-test runner's libraries (for the CI cache)."
+    val tools = listOf(":app", ":core:storage").flatMap { path ->
+        project(path).configurations.filter { it.name.startsWith("unified-test-platform") && it.isCanBeResolved }
+    }
+    doLast {
+        if (tools.isEmpty()) logger.warn("No unified-test-platform configurations found; nothing resolved.")
+        tools.forEach { c -> logger.lifecycle("Resolved ${c.name}: ${c.resolve().size} files") }
+    }
+}
