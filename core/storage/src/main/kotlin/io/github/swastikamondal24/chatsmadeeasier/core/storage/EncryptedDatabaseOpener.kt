@@ -143,7 +143,7 @@ internal object EncryptedDatabaseOpener {
         }
 
         // SQLCipher's SQLiteDatabase manages its own connection pool.
-        override fun hasConnectionPool(): Boolean = true
+        override val hasConnectionPool: Boolean get() = true
     }
 
     private object SecureDeleteHook : SQLiteDatabaseHook {
