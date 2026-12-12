@@ -11,10 +11,12 @@ import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.swastikamondal24.chatsmadeeasier.core.storage.SavedChatStorage
 import io.github.swastikamondal24.chatsmadeeasier.importing.ImportViewModel
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShareCheck
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShareIntake
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShareRequest
+import io.github.swastikamondal24.chatsmadeeasier.importing.StoreShelf
 import io.github.swastikamondal24.chatsmadeeasier.importing.UriImportSource
 import io.github.swastikamondal24.chatsmadeeasier.ui.AppRoot
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
@@ -37,7 +39,11 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
  */
 class MainActivity : ComponentActivity() {
     private val vm: ImportViewModel by viewModels {
-        viewModelFactory { initializer { ImportViewModel() } }
+        // The view model gets the process-wide encrypted storage (step 9b). Storage is
+        // not created until the person saves a chat; opening it only reads what exists.
+        viewModelFactory {
+            initializer { ImportViewModel(shelf = StoreShelf(SavedChatStorage.forApp(applicationContext))) }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

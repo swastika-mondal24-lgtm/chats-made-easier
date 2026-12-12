@@ -9,7 +9,9 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ValueKind
 import io.github.swastikamondal24.chatsmadeeasier.core.privacyverify.FindingCategory
 import io.github.swastikamondal24.chatsmadeeasier.core.privacyverify.FindingReason
 import io.github.swastikamondal24.chatsmadeeasier.importing.ProblemKind
+import io.github.swastikamondal24.chatsmadeeasier.importing.SaveFailure
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShareRefusal
+import io.github.swastikamondal24.chatsmadeeasier.importing.ShelfProblem
 
 /*
  * Every code the core modules return, turned into plain words. `when` over an
@@ -95,6 +97,24 @@ object Labels {
         ValueKind.VEHICLE -> R.string.kind_vehicle
         ValueKind.AMOUNT -> R.string.kind_amount
         ValueKind.NUMBER -> R.string.kind_number
+    }
+
+    @StringRes
+    fun shelfProblem(p: ShelfProblem): Int = when (p) {
+        ShelfProblem.KEY_LOST -> R.string.shelf_key_lost
+        ShelfProblem.INSECURE_DEVICE -> R.string.shelf_insecure
+        ShelfProblem.NEWER_VERSION -> R.string.shelf_newer
+        ShelfProblem.DAMAGED -> R.string.shelf_damaged
+        ShelfProblem.RESET_INCOMPLETE -> R.string.shelf_reset
+        ShelfProblem.TEMPORARY -> R.string.shelf_temporary
+    }
+
+    @StringRes
+    fun saveFailure(f: SaveFailure): Int = when (f) {
+        SaveFailure.NOT_FOUND -> R.string.save_failed_gone
+        SaveFailure.CHANGED -> R.string.save_failed_changed
+        SaveFailure.FULL -> R.string.save_failed_full
+        SaveFailure.FAILED -> R.string.save_failed_other
     }
 
     /** Title and body of the problem screen. */

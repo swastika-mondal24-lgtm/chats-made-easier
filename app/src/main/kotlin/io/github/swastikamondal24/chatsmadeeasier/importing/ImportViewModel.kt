@@ -16,8 +16,10 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.Rejection
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewAction
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewDecisions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewSession
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ValueKind
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
+import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.model.DateOrder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
@@ -55,9 +57,11 @@ class ImportViewModel(
     private val work: CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> Long = System::currentTimeMillis,
     /** How long the app may stay in the background before an open chat is discarded. */
-    private val backgroundTimeoutMillis: Long = 5 * 60 * 1000L
+    private val backgroundTimeoutMillis: Long = 5 * 60 * 1000L,
+    /** Saved-chat storage (step 9b). [ChatShelf.NONE] means viewing only. */
+    private val shelf: ChatShelf = ChatShelf.NONE
 ) : ViewModel() {
-    private val _state = MutableStateFlow(AppState())
+    private val _state = MutableStateFlow(AppState(shelf = if (shelf.available) ShelfView.Loading else ShelfView.Off))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var sessionId = 0L
@@ -70,27 +74,41 @@ class ImportViewModel(
     private var verified: VerifiedConversation? = null
     private var backgroundSince: Long? = null
     private val backStack = ArrayDeque<Screen>()
+    private var pendingPreset: Destination? = null
+    private var prepared: PreparedSave? = null
+    private var shelfJob: Job? = null
+    private var savedJob: Job? = null
+
+    init {
+        if (shelf.available) loadShelf()
+    }
 
     /** True until anything happened; used to detect a restart after process death. */
     val isFresh: Boolean get() = sessionId == 0L && _state.value.screen == Screen.Home
 
     // ---- entry -----------------------------------------------------------
 
-    /** A file arrived from the share sheet or the picker. */
-    fun offer(newSource: ImportSource) {
+    /**
+     * A file arrived from the share sheet or the picker. [preset] skips the
+     * "where should it go" question (for example "Add a newer export" on a saved chat).
+     */
+    fun offer(newSource: ImportSource, preset: Destination? = null) {
         if (hasOpenChat()) {
             pendingSource = newSource
+            pendingPreset = preset
             _state.update { it.copy(confirmReplace = true) }
         } else {
-            start(newSource)
+            start(newSource, preset)
         }
     }
 
     fun confirmReplace(replace: Boolean) {
         val next = pendingSource
+        val preset = pendingPreset
         pendingSource = null
+        pendingPreset = null
         _state.update { it.copy(confirmReplace = false) }
-        if (replace && next != null) start(next)
+        if (replace && next != null) start(next, preset)
     }
 
     fun refuseShare(refusal: ShareRefusal) {
@@ -103,11 +121,62 @@ class ImportViewModel(
         show(Screen.Problem(ProblemKind.Restarted), clearStack = true)
     }
 
-    private fun start(newSource: ImportSource) {
+    private fun start(newSource: ImportSource, preset: Destination?) {
         discardSession()
         source = newSource
-        options = ImportOptions(keepOriginals = true)
-        runImport()
+        when {
+            !shelf.available -> chooseDestination(Destination.JustLook)
+            preset != null -> chooseDestination(preset)
+            else -> show(Screen.ChooseDestination, clearStack = true)
+        }
+    }
+
+    /**
+     * The person chose where the chat goes. For a saved chat the storage
+     * prepares a ticket first, and the import runs with its options so that
+     * people keep the tags they have in the saved chat (step 8b).
+     */
+    fun chooseDestination(destination: Destination) {
+        if (source == null || _state.value.busy) return
+        _state.update { it.copy(destination = destination) }
+        if (!destination.saves) {
+            prepared = null
+            options = ImportOptions(keepOriginals = true)
+            runImport()
+            return
+        }
+        val id = sessionId
+        _state.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = shelf.prepare(destination)
+            if (id != sessionId) return@launch
+            _state.update { it.copy(busy = false) }
+            when (result) {
+                is PrepareResult.Ready -> {
+                    prepared = result.prepared
+                    options = result.prepared.optionsFor(ImportOptions(keepOriginals = true))
+                    runImport()
+                }
+
+                is PrepareResult.Failed -> {
+                    show(Screen.ChooseDestination, clearStack = true)
+                    notice(
+                        if (result.failure ==
+                            SaveFailure.NOT_FOUND
+                        ) {
+                            Notice.SAVED_CHAT_GONE
+                        } else {
+                            Notice.NOTHING_SAVED
+                        }
+                    )
+                }
+
+                is PrepareResult.Unavailable -> {
+                    _state.update { it.copy(shelf = ShelfView.Problem(result.problem)) }
+                    show(Screen.ChooseDestination, clearStack = true)
+                }
+            }
+        }
     }
 
     private fun runImport() {
@@ -139,7 +208,6 @@ class ImportViewModel(
     private suspend fun handle(result: ImportResult) {
         when (result) {
             is ImportResult.Ready -> {
-                source = null
                 verified = result.conversation
                 review = null
                 publishSession(result.summary, result.display)
@@ -147,7 +215,6 @@ class ImportViewModel(
             }
 
             is ImportResult.ReviewRequired -> {
-                source = null
                 verified = null
                 review = withContext(work) { result.pending.startReview() }
                 publishSession(result.summary, result.display)
@@ -259,6 +326,195 @@ class ImportViewModel(
         }
     }
 
+    // ---- saving (step 9b) ------------------------------------------------------
+
+    /** Opens the save step and works out what saving would do. Writes nothing. */
+    fun openSave() {
+        val conversation = verified ?: return
+        val p = prepared ?: return
+        val session = _state.value.session ?: return
+        _state.update {
+            it.copy(
+                save = SaveView(
+                    p.destination,
+                    leftOut = conversation.excludedMessages,
+                    names = memberNames(session).size
+                )
+            )
+        }
+        show(Screen.SaveChat, clearStack = false)
+        val id = sessionId
+        viewModelScope.launch {
+            val result = shelf.preview(p, conversation)
+            if (id != sessionId) return@launch
+            _state.update { s ->
+                s.copy(
+                    save = s.save?.copy(
+                        plan = (result as? PlanResult.Ok)?.plan,
+                        failure = (result as? PlanResult.Failed)?.failure
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Saves the checked conversation. [replace] only after the person chose
+     * "Replace the saved chat" for an export that does not line up.
+     */
+    fun save(replace: Boolean = false) {
+        val conversation = verified ?: return
+        val p = prepared ?: return
+        val session = _state.value.session ?: return
+        if (_state.value.busy) return
+        _state.update { it.copy(busy = true) }
+        val names = memberNames(session)
+        val id = sessionId
+        viewModelScope.launch {
+            val result = shelf.save(p, conversation, replace, names)
+            if (id != sessionId) return@launch
+            _state.update { it.copy(busy = false) }
+            when (result) {
+                is SaveOutcome.Saved -> {
+                    // The temporary session (originals included) is dropped once it is saved.
+                    discardSession()
+                    show(Screen.Home, clearStack = true)
+                    if (_state.value.shelf !is ShelfView.Ready) loadShelf()
+                    openSavedChat(result.chatId, fallbackTitle = names.values.joinToString(", "))
+                    notice(Notice.SAVED, result.added)
+                }
+
+                is SaveOutcome.NotSaved -> _state.update { s -> s.copy(save = s.save?.copy(plan = result.plan)) }
+
+                is SaveOutcome.Failed -> _state.update { s -> s.copy(save = s.save?.copy(failure = result.failure)) }
+            }
+        }
+    }
+
+    /** The export did not line up with the saved chat: import it again as a separate new chat. */
+    fun saveAsSeparateChat() {
+        val src = source ?: return
+        discardSession()
+        source = src
+        chooseDestination(Destination.NewChat)
+    }
+
+    /** "Nothing new" or "already saved": go to the saved chat instead. */
+    fun openSavedTarget() {
+        val target = prepared?.destination as? Destination.Existing ?: return
+        discardSession()
+        show(Screen.Home, clearStack = true)
+        openSavedChat(target.chatId)
+    }
+
+    /** Names of the people who sent messages, for the screen of the saved chat. Never other values. */
+    private fun memberNames(session: SessionState): Map<Alias, String> =
+        session.messages.mapNotNullTo(LinkedHashSet()) { it.senderAlias }
+            .mapNotNull { alias ->
+                session.display.reveal(alias)?.takeIf { it.kind == ValueKind.NAME }?.let { alias to it.value }
+            }.toMap()
+
+    // ---- saved chats (step 9b) -------------------------------------------------
+
+    fun retryShelf() = loadShelf()
+
+    private fun loadShelf() {
+        if (!shelf.available) return
+        shelfJob?.cancel()
+        _state.update { it.copy(shelf = ShelfView.Loading) }
+        shelfJob = viewModelScope.launch {
+            when (val opened = shelf.open(create = false)) {
+                ShelfOpen.NotCreated -> _state.update { it.copy(shelf = ShelfView.Empty) }
+
+                is ShelfOpen.Problem -> _state.update { it.copy(shelf = ShelfView.Problem(opened.problem)) }
+
+                ShelfOpen.Ready -> {
+                    val chats = shelf.chats()
+                    if (chats == null) {
+                        _state.update { it.copy(shelf = ShelfView.Problem(ShelfProblem.TEMPORARY)) }
+                    } else {
+                        chats.collect { list ->
+                            _state.update {
+                                it.copy(shelf = if (list.isEmpty()) ShelfView.Empty else ShelfView.Ready(list))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun openSavedChat(chatId: ChatId, fallbackTitle: String = "") {
+        val summary = (_state.value.shelf as? ShelfView.Ready)?.chats?.firstOrNull { it.chatId == chatId }
+        savedJob?.cancel()
+        _state.update {
+            it.copy(
+                saved = SavedChatView(
+                    chatId,
+                    summary?.title ?: fallbackTitle,
+                    summary?.messages ?: 0,
+                    summary?.needsCheck ?: false
+                ),
+                view = ViewPrefs(mode = ViewMode.MASKED)
+            )
+        }
+        show(Screen.SavedChat, clearStack = false)
+        savedJob = viewModelScope.launch {
+            val names = shelf.memberNames(chatId)
+            _state.update { s -> s.copy(saved = s.saved?.takeIf { it.chatId == chatId }?.copy(names = names)) }
+            loadPage(chatId)
+        }
+    }
+
+    /** Next page of the open saved chat, when the list nears its end. */
+    fun loadMoreSaved() {
+        val v = _state.value.saved ?: return
+        if (v.loading || v.endReached || v.failed) return
+        _state.update { s -> s.copy(saved = s.saved?.copy(loading = true)) }
+        savedJob = viewModelScope.launch { loadPage(v.chatId) }
+    }
+
+    private suspend fun loadPage(chatId: ChatId) {
+        val from = _state.value.saved?.messages?.lastOrNull()?.sequence?.plus(1) ?: 0L
+        val page = shelf.page(chatId, from, SAVED_PAGE)
+        _state.update { s ->
+            val v = s.saved?.takeIf { it.chatId == chatId } ?: return@update s
+            s.copy(
+                saved = if (page == null) {
+                    v.copy(loading = false, failed = true)
+                } else {
+                    v.copy(messages = v.messages + page, loading = false, endReached = page.size < SAVED_PAGE)
+                }
+            )
+        }
+    }
+
+    fun deleteSaved(chatId: ChatId) {
+        viewModelScope.launch {
+            val deleted = shelf.delete(chatId)
+            if (_state.value.saved?.chatId == chatId) closeSaved()
+            notice(if (deleted) Notice.DELETED else Notice.DELETE_FAILED)
+        }
+    }
+
+    /** Deletes every saved chat and the storage key. The person confirmed by typing. */
+    fun deleteAllSaved() {
+        shelfJob?.cancel()
+        closeSaved()
+        viewModelScope.launch {
+            val done = shelf.deleteAll()
+            notice(if (done) Notice.DELETED_ALL else Notice.DELETE_FAILED)
+            loadShelf()
+        }
+    }
+
+    private fun closeSaved() {
+        savedJob?.cancel()
+        savedJob = null
+        _state.update { it.copy(saved = null, view = ViewPrefs()) }
+        if (_state.value.screen == Screen.SavedChat) show(Screen.Home, clearStack = true)
+    }
+
     // ---- display-only ------------------------------------------------------
 
     fun setMode(mode: ViewMode) = updateView { it.copy(mode = mode) }
@@ -297,6 +553,11 @@ class ImportViewModel(
             }
 
             Screen.Home -> false
+
+            Screen.SavedChat -> {
+                closeSaved()
+                true
+            }
 
             else -> {
                 val previous = backStack.removeLastOrNull()
@@ -339,9 +600,14 @@ class ImportViewModel(
     fun onForeground() {
         val since = backgroundSince ?: return
         backgroundSince = null
-        if (hasOpenChat() && clock() - since >= backgroundTimeoutMillis) {
+        if (clock() - since < backgroundTimeoutMillis) return
+        if (hasOpenChat()) {
             discardSession()
             show(Screen.Problem(ProblemKind.Expired), clearStack = true)
+        } else if (_state.value.saved != null) {
+            // The saved chat stays saved; only what was on screen is dropped from memory.
+            closeSaved()
+            notice(Notice.CLOSED_FOR_PRIVACY)
         }
     }
 
@@ -352,7 +618,8 @@ class ImportViewModel(
     // ---- helpers -------------------------------------------------------------
 
     fun hasOpenChat(): Boolean = _state.value.session != null || _state.value.screen is Screen.Importing ||
-        _state.value.screen is Screen.AskDateOrder || _state.value.screen is Screen.AskTranscript
+        _state.value.screen is Screen.AskDateOrder || _state.value.screen is Screen.AskTranscript ||
+        _state.value.screen == Screen.ChooseDestination
 
     private fun discardSession() {
         cancelFlag.set(true)
@@ -361,8 +628,20 @@ class ImportViewModel(
         source = null
         review = null
         verified = null
+        prepared = null
+        savedJob?.cancel()
+        savedJob = null
         backStack.clear()
-        _state.update { it.copy(session = null, view = ViewPrefs(), busy = false) }
+        _state.update {
+            it.copy(
+                session = null,
+                view = ViewPrefs(),
+                busy = false,
+                save = null,
+                saved = null,
+                destination = Destination.JustLook
+            )
+        }
     }
 
     private suspend fun publishSession(summary: ImportSummary, display: LocalDisplay) {
@@ -417,5 +696,6 @@ class ImportViewModel(
     companion object {
         private const val PROGRESS_STEP = 500
         private const val MAX_QUERY = 100
+        private const val SAVED_PAGE = 500
     }
 }

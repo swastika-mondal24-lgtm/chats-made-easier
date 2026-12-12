@@ -24,3 +24,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0012](0012-import-pipeline.md) | Import in memory, verify before anything can reach a model | Accepted |
 | [0013](0013-encrypted-storage.md) | Encrypted storage: Room 3 on SQLCipher, Keystore-wrapped key, fail closed | Accepted |
 | [0014](0014-display-and-analysis-pathways.md) | Keep a display pathway beside the analysis pathway; only a full re-check verifies | Accepted |
+| [0015](0015-saved-chats-and-member-names.md) | Choose the destination before import; save only checked chats; keep member names for the screen | Accepted |

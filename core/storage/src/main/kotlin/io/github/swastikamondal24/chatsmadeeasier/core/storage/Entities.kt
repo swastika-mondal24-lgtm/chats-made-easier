@@ -6,7 +6,7 @@ import androidx.room3.ForeignKey
 import androidx.room3.Index
 
 /*
- * The table layout (schema version 1). Room turns each annotated class into a
+ * The table layout (schema version 2; version 1 plus participants.display_name). Room turns each annotated class into a
  * CREATE TABLE statement and checks every query against it when the app
  * compiles. Python analogy: an ORM model class (SQLAlchemy's declarative
  * classes), except the SQL is checked at build time, not at run time.
@@ -17,8 +17,10 @@ import androidx.room3.Index
  * no type converters are needed and the stored form is obvious.
  *
  * What is deliberately NOT stored:
- * - raw names, numbers or any tag-map value (the identity vault is deferred;
- *   ADR 0013),
+ * - numbers or any other tag-map value (the identity vault is deferred;
+ *   ADR 0013). The one exception, chosen by the person in step 9b: the
+ *   display names of the chat's members (participants.display_name), shown
+ *   on screen only and never part of message text or analysis (ADR 0015),
  * - text of residual findings (only counts per category and severity),
  * - anything from an "Analyse once" chat.
  *
@@ -76,7 +78,13 @@ internal class ParticipantEntity(
     /** PERSON_n. Never a real name. */
     val alias: String,
     /** Order of first appearance, for stable lists and colours. */
-    val ordinal: Int
+    val ordinal: Int,
+    /**
+     * The member's name as it appeared in the export, for the screen only
+     * (step 9b, ADR 0015). Null for chats saved before 9b. Never copied into
+     * message text, digests or anything sent to analysis.
+     */
+    @ColumnInfo(name = "display_name") val displayName: String? = null
 )
 
 @Entity(

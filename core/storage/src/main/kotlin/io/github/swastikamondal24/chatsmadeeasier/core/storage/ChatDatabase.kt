@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.storage
 
+import androidx.room3.AutoMigration
 import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Database
@@ -30,7 +31,11 @@ import kotlinx.coroutines.flow.Flow
         ScanFindingCountEntity::class
     ],
     version = ChatDatabase.SCHEMA_VERSION,
-    exportSchema = true
+    exportSchema = true,
+    // 1 -> 2 (step 9b) only adds the nullable participants.display_name column.
+    // Room generates that migration from the committed 1.json and 2.json and
+    // checks it at build time; existing rows keep a NULL name.
+    autoMigrations = [AutoMigration(from = 1, to = 2)]
 )
 internal abstract class ChatDatabase : RoomDatabase() {
     abstract fun metaDao(): MetaDao
@@ -38,7 +43,7 @@ internal abstract class ChatDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
 
     companion object {
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
     }
 }
 
@@ -120,6 +125,16 @@ internal interface ConversationDao {
     @Query("SELECT alias, ordinal FROM participants WHERE chat_id = :chatId ORDER BY ordinal")
     suspend fun participants(chatId: String): List<ParticipantRow>
 
+    @Query("SELECT alias, display_name FROM participants WHERE chat_id = :chatId AND display_name IS NOT NULL")
+    suspend fun participantNames(chatId: String): List<ParticipantNameRow>
+
+    /** Fills in a member's name only where none is stored (chats saved before 9b, or a newcomer). */
+    @Query(
+        "UPDATE participants SET display_name = :name " +
+            "WHERE chat_id = :chatId AND alias = :alias AND display_name IS NULL"
+    )
+    suspend fun setDisplayNameIfMissing(chatId: String, alias: String, name: String): Int
+
     /** Every stored message's keyed digest, in chat order, for matching a re-import. */
     @Query("SELECT content_digest FROM messages WHERE chat_id = :chatId ORDER BY sequence")
     suspend fun contentDigests(chatId: String): List<ByteArray>
@@ -184,6 +199,8 @@ internal interface ConversationDao {
 internal class AliasKeyRow(val digest: ByteArray, val alias: String)
 
 internal class ParticipantRow(val alias: String, val ordinal: Int)
+
+internal class ParticipantNameRow(val alias: String, @ColumnInfo(name = "display_name") val displayName: String)
 
 internal class SummaryRow(
     val id: String,

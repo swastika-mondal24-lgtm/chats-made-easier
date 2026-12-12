@@ -20,7 +20,7 @@
     <string name="home_title">Make sense of your chats.</string>
     <string name="home_body">Import a WhatsApp conversation. Check what is private before anything else happens.</string>
     <string name="home_privacy_title">Stays on this phone</string>
-    <string name="home_privacy_body">The app has no internet access. Your chat is read here, in memory, and nothing is saved in this version.</string>
+    <string name="home_privacy_body">The app has no internet access. Your chat is read here, in memory. Only if you choose to save it, the checked, masked chat is stored encrypted on this phone.</string>
     <string name="home_how_title">How to export a chat</string>
     <string name="home_how_1">Open the chat in WhatsApp and tap the menu (⋮).</string>
     <string name="home_how_2">Choose More, then Export chat. “Without media” is faster.</string>
@@ -280,4 +280,102 @@
     <string name="replace_confirm">Open new chat</string>
     <string name="close_title">Close this chat?</string>
     <string name="close_body">It will be cleared from memory. Nothing was saved, so you would need to share it again.</string>
+    <!-- Saved chats (step 9b) -->
+    <string name="saved_title">Saved chats</string>
+    <string name="saved_empty">No saved chats yet. Open an export and choose to save it.</string>
+    <string name="saved_loading">Opening saved chats…</string>
+    <string name="saved_row_detail">%1$s · %2$s</string>
+    <plurals name="saved_people">
+        <item quantity="one">%1$d person</item>
+        <item quantity="other">%1$d people</item>
+    </plurals>
+    <string name="saved_check_again">Check again</string>
+    <string name="saved_kicker">Saved · encrypted</string>
+    <string name="saved_names_note">Names are stored only to show you who wrote what. Analysis uses tags.</string>
+    <string name="saved_masked_note">Saved chats keep the checked, masked text only. Tap a tag to see what it stands for, where that was saved.</string>
+    <string name="saved_load_failed">Some messages could not be read.</string>
+    <string name="saved_add_export">Add a newer export</string>
+    <string name="saved_delete">Delete this chat</string>
+    <string name="saved_delete_title">Delete this saved chat?</string>
+    <string name="saved_delete_body">It is removed from this phone\'s encrypted storage. Your WhatsApp chat and the export file are not touched.</string>
+    <string name="saved_delete_confirm">Delete</string>
+    <string name="delete_all">Delete all saved chats</string>
+    <string name="delete_all_title">Delete all saved chats?</string>
+    <string name="delete_all_body">Every saved chat and the storage key are deleted. This cannot be undone. Type DELETE to confirm.</string>
+    <string name="delete_all_word">DELETE</string>
+    <string name="delete_all_field">Type DELETE</string>
+    <string name="alias_not_saved">Only member names are saved. The value behind this tag is not kept.</string>
+    <string name="show_names">Show names</string>
+    <string name="shelf_problem_title">Saved chats can\'t be opened</string>
+    <string name="shelf_key_lost">The key that protects your saved chats is gone, often after a phone reset or a new screen lock. They can\'t be read anymore.</string>
+    <string name="shelf_insecure">This phone can\'t keep the key in secure hardware, so the app does not save chats here. You can still import and read chats.</string>
+    <string name="shelf_newer">Your saved chats were made by a newer version of the app. Update the app to open them.</string>
+    <string name="shelf_damaged">The saved-chat files are damaged and can\'t be read.</string>
+    <string name="shelf_reset">Deleting saved chats didn\'t finish last time.</string>
+    <string name="shelf_temporary">The phone\'s key store didn\'t answer. Try again.</string>
+    <string name="shelf_retry">Try again</string>
+    <string name="shelf_reset_button">Delete all and start fresh</string>
+
+    <!-- Destination -->
+    <string name="destination_title">Where should this chat go?</string>
+    <string name="destination_body">Choose before it is read, so the same people keep the same tags.</string>
+    <string name="destination_new">New saved chat</string>
+    <string name="destination_new_body">After the privacy check, the masked chat is saved encrypted on this phone, with member names for your screen.</string>
+    <string name="destination_add">Add to: %1$s</string>
+    <string name="destination_add_body">Only new messages are added. People keep their tags.</string>
+    <string name="destination_look">Just look, don\'t save</string>
+    <string name="destination_look_body">Nothing is written to storage. The chat is cleared when you close it.</string>
+    <string name="destination_unavailable">Saving is not available right now.</string>
+
+    <!-- Save -->
+    <string name="save_chat">Save chat</string>
+    <string name="save_kicker">Save</string>
+    <string name="save_working">Checking what is already saved…</string>
+    <plurals name="save_new">
+        <item quantity="one">Save %1$d message as a new chat</item>
+        <item quantity="other">Save %1$d messages as a new chat</item>
+    </plurals>
+    <plurals name="save_append">
+        <item quantity="one">Add %1$d new message</item>
+        <item quantity="other">Add %1$d new messages</item>
+    </plurals>
+    <plurals name="save_already">
+        <item quantity="one">%1$d message is already saved.</item>
+        <item quantity="other">%1$d messages are already saved.</item>
+    </plurals>
+    <string name="save_nothing_new">Nothing new: every message in this export is already saved.</string>
+    <string name="save_already_imported">This exact file was saved before.</string>
+    <string name="save_open_saved">Open the saved chat</string>
+    <string name="save_needs_choice_title">This export doesn\'t line up with the saved chat</string>
+    <string name="save_needs_choice_body">It may be a different chat, or an export that changed. The app won\'t guess.</string>
+    <string name="save_replace">Replace the saved chat</string>
+    <string name="save_replace_title">Replace the saved chat?</string>
+    <string name="save_replace_body">Its messages are swapped for this export\'s. This cannot be undone.</string>
+    <string name="save_separate">Save as a separate chat</string>
+    <string name="save_separate_note">The export is read again as a new chat, so any review is repeated.</string>
+    <plurals name="save_left_out">
+        <item quantity="one">%1$d message you left out will not be saved.</item>
+        <item quantity="other">%1$d messages you left out will not be saved.</item>
+    </plurals>
+    <plurals name="save_names">
+        <item quantity="one">%1$d member name is saved for your screen only.</item>
+        <item quantity="other">%1$d member names are saved for your screen only.</item>
+    </plurals>
+    <string name="save_masked_only">Only checked, masked text is saved. Originals are never saved.</string>
+    <string name="save_failed_gone">The saved chat was deleted meanwhile. Nothing was written.</string>
+    <string name="save_failed_changed">The saved chat changed while this export was open. Import it again.</string>
+    <string name="save_failed_full">The phone is out of space. Nothing was written.</string>
+    <string name="save_failed_other">Saving didn\'t work. Nothing was written.</string>
+
+    <!-- Notices (9b) -->
+    <plurals name="notice_saved">
+        <item quantity="one">Saved %1$d message.</item>
+        <item quantity="other">Saved %1$d messages.</item>
+    </plurals>
+    <string name="notice_nothing_saved">That chat could not be prepared. Nothing was written.</string>
+    <string name="notice_deleted">Saved chat deleted.</string>
+    <string name="notice_deleted_all">All saved chats deleted.</string>
+    <string name="notice_delete_failed">Deleting didn\'t finish. Try again.</string>
+    <string name="notice_closed_privacy">Closed after 5 minutes in the background.</string>
+    <string name="notice_saved_chat_gone">That saved chat no longer exists. Choose again.</string>
 </resources>
