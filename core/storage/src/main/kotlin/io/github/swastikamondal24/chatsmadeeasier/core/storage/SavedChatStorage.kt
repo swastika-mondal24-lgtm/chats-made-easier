@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.storage
 
+import android.annotation.SuppressLint
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -39,10 +40,13 @@ sealed interface StorageOpenResult {
  * encrypted-path tests pass in CI and on the S24+.
  */
 class SavedChatStorage internal constructor(
-    private val context: Context,
+    context: Context,
     internal val files: StorageFiles,
     private val lifecycle: KeyLifecycle
 ) {
+    // Always the application context, which lives as long as the process, so the
+    // process-wide instance below cannot leak an Activity.
+    private val context: Context = context.applicationContext
     private val mutex = Mutex()
     private var database: ChatDatabase? = null
     private var key: DatabaseKey? = null
@@ -104,6 +108,9 @@ class SavedChatStorage internal constructor(
     }
 
     companion object {
+        // Lint's StaticFieldLeak warns about any Context reachable from a static
+        // field. This one is the application context (see `context` above).
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var instance: SavedChatStorage? = null
 
