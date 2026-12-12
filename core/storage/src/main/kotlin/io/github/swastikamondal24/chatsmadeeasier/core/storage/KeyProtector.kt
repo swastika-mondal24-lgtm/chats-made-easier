@@ -26,8 +26,16 @@ interface KeyProtector {
     /** Decrypts; fails with [KeyProtectorException.Kind.AUTHENTICATION_FAILED] if anything was altered. */
     fun open(alias: String, iv: ByteArray, ciphertext: ByteArray, aad: ByteArray): ByteArray
 
-    /** Every KEK alias this app created (all start with [ALIAS_PREFIX]). */
+    /**
+     * Every KEK alias that belongs to this store: all start with [aliasPrefix].
+     * A reset deletes exactly these, so two stores with different prefixes
+     * (the person's saved chats and the debug speed test) never delete each
+     * other's keys.
+     */
     fun aliases(): List<String>
+
+    /** The namespace of this store's KEK aliases. */
+    val aliasPrefix: String get() = ALIAS_PREFIX
 
     /** Deletes a KEK. Deleting one that does not exist is not an error. */
     fun delete(alias: String)
@@ -35,6 +43,12 @@ interface KeyProtector {
     companion object {
         /** Namespaced and versioned; a random suffix makes each new KEK's alias unique. */
         const val ALIAS_PREFIX = "cme.storage.kek.v1."
+
+        /**
+         * The debug speed test's own store (step 10). Deliberately does not start
+         * with [ALIAS_PREFIX], so neither store's aliases() can list the other's keys.
+         */
+        const val SPEED_TEST_ALIAS_PREFIX = "cme.speedtest.kek.v1."
     }
 }
 

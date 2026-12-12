@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Debug builds only (step 10, ADR 0016). Gradle merges this file into the
+    debug manifest; the release manifest never sees it, and CI checks that the
+    release APK has no SpeedTestActivity.
+
+    A second launcher icon, "CME speed test", opens the on-phone speed test.
+    exported="true" is required for a launcher entry. It runs only synthetic
+    chats in its own store and reads no input from the intent.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name=".speedtest.SpeedTestActivity"
+            android:exported="true"
+            android:label="@string/speed_test_label"
+            android:taskAffinity="io.github.swastikamondal24.chatsmadeeasier.speedtest">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

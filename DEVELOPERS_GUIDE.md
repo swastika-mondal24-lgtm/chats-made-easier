@@ -1480,3 +1480,90 @@ Share or pick export
   cannot run there with the default key policy; it is covered by JVM tests and
   must be checked by hand on the S24+.
 - **Performance**: not measured yet. The 50k-message benchmark is the next step.
+
+## 17. The on-phone speed test (Phase 1, step 10)
+
+Decision record: [ADR 0016](docs/adr/0016-on-phone-speed-test.md). Results:
+[docs/benchmarks/s24plus.md](docs/benchmarks/s24plus.md).
+
+### Purpose
+
+Measure, on the S24+, how long a 50,000-message chat takes to import, check,
+save, open, extend with a newer export and delete, and how much memory it
+uses. The S24+ is the reference device: the targets describe it, not the
+slowest phone we support.
+
+### Architecture
+
+```
+SpeedTestActivity (debug launcher "CME speed test")
+  -> SpeedTestModel (AndroidViewModel: survives rotation)
+       -> SpeedTest.run(messages, runs = 3)
+            SyntheticChat.bytes(n) and bytes(n + 2%)   (made on the phone)
+            SavedChatStorage.forSpeedTest(...)          (own folder + own key namespace)
+            ImportPipeline.run -> ConversationStore.save/messages/delete   (the app's real code)
+            MemorySampler thread (every 20 ms)
+       <- Report.asText(device lines) -> screen + Copy
+```
+
+| File | Responsibility |
+|---|---|
+| `app/src/debug/.../speedtest/SyntheticChat.kt` | Deterministic made-up export; a longer one starts with the shorter one |
+| `app/src/debug/.../speedtest/SpeedTest.kt` | Runs and times the stages; always deletes its store at the end |
+| `app/src/debug/.../speedtest/SpeedTestActivity.kt` | Screen, ViewModel, device and thermal info, Copy |
+| `app/src/debug/AndroidManifest.xml` | Adds the debug-only launcher entry |
+| `core/storage/.../SpeedTestOnly.kt` | Opt-in marker for the speed-test-only storage factory |
+| `core/storage/.../KeyProtector.kt` etc. | `aliasPrefix`: each store owns its own Keystore namespace |
+| `app/src/test/.../SyntheticChatTest.kt` | 5 JVM tests of the generator |
+| `app/src/androidTest/.../SpeedTestSmokeTest.kt` | 5,000-message run on the CI emulators |
+
+### Kotlin and Android concepts
+
+- **Source sets**: `src/main` goes into every build, `src/debug` only into the
+  debug build. Like `#ifdef DEBUG` in C++, but per file, and enforced by the
+  build: release code cannot even reference a debug class.
+- **Manifest merging**: Gradle merges `src/debug/AndroidManifest.xml` into the
+  debug app's manifest, so the extra launcher icon exists only there.
+- **`@RequiresOptIn`**: a marker annotation that turns a call into a compile
+  error unless the caller writes `@OptIn(...)`. A deliberate speed bump.
+- **`AndroidViewModel`**: a ViewModel that also has the Application, so it can
+  create storage without holding an Activity (which would leak on rotation).
+- **Median of 3**: the middle value; one slow run (first-run JIT, a background
+  sync) does not move it, unlike the mean.
+
+### Alternatives
+
+- Macrobenchmark: more precise, but a new module and library and a USB cable
+  for every run (ADR 0016).
+- Reusing the app's store: rejected. A store reset deletes every key in its
+  namespace, which would have deleted the person's saved chats. This was the
+  most important finding of this step (flagged as a security issue below).
+
+### How to test
+
+1. JVM: `./gradlew :app:testDebugUnitTest --tests '*SyntheticChatTest*'` (5 tests).
+2. Emulator: `./gradlew :app:connectedDebugAndroidTest` runs
+   `SpeedTestSmokeTest` (5,000 messages, one run). Its report is in logcat
+   under the tag `SpeedTest`; CI prints it.
+3. Storage: `:core:storage:connectedDebugAndroidTest` includes
+   `speedTestStoreNeverTouchesTheSavedChatsKey`.
+4. On the S24+: install the debug APK from CI, open "CME speed test", tap
+   "Run with 50,000 messages" (about a minute), tap Copy and paste the report.
+
+Expected: every stage listed with three times, "OK" or "MISSED" beside the
+four targets, flagged 0, "added by newer export: 1,000", no PROBLEM line.
+
+### Edge cases
+
+- Phone has no hardware-backed key: the run stops with "speed-test storage
+  could not be opened".
+- Leaving the screen during a run: the ViewModel keeps running; closing the
+  task cancels it, and the store is still deleted (finally block).
+- Phone hot or in power-saving mode: numbers are slower; the report records both.
+
+### Flags
+
+- **Security (found and fixed in this step)**: before `aliasPrefix`, any second
+  store would have deleted the first store's key on creation or reset.
+- **Tech debt**: no frame-time (jank) measurement yet.
+- **Performance**: targets are proposals until the first S24+ run.

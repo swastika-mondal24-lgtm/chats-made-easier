@@ -36,7 +36,7 @@ import javax.crypto.spec.GCMParameterSpec
  * - StrongBox is requested first; [StrongBoxUnavailableException] falls back
  *   to the TEE. Where the key really lives is read back from [KeyInfo].
  */
-internal class KeystoreKeyProtector : KeyProtector {
+internal class KeystoreKeyProtector(override val aliasPrefix: String = KeyProtector.ALIAS_PREFIX) : KeyProtector {
     private val keyStore: KeyStore by lazy {
         try {
             KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -109,8 +109,7 @@ internal class KeystoreKeyProtector : KeyProtector {
         cipher.doFinal(ciphertext)
     }
 
-    override fun aliases(): List<String> =
-        guard { keyStore.aliases().toList().filter { it.startsWith(KeyProtector.ALIAS_PREFIX) } }
+    override fun aliases(): List<String> = guard { keyStore.aliases().toList().filter { it.startsWith(aliasPrefix) } }
 
     override fun delete(alias: String) = guard {
         if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)

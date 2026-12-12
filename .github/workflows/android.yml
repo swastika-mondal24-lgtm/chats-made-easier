@@ -98,6 +98,23 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk \
             app/build/outputs/apk/release/app-release-unsigned.apk
 
+      - name: Check that the speed test is only in the debug app
+        run: |
+          # Step 10 (ADR 0016): the speed test lives in app/src/debug. The first
+          # check proves this check can see it; the next two prove release has none.
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          debug=app/build/outputs/apk/debug/app-debug.apk
+          release=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$analyzer" manifest print "$debug" | grep -q SpeedTestActivity \
+            || { echo "::error::the debug APK has no speed test, so this check cannot work"; exit 1; }
+          if "$analyzer" manifest print "$release" | grep -qi speedtest; then
+            echo "::error::the release manifest declares the speed test"; exit 1
+          fi
+          if "$analyzer" dex packages "$release" | grep -qi speedtest; then
+            echo "::error::the release APK contains speed test code"; exit 1
+          fi
+          echo "speed test: in debug, absent from release"
+
       - name: Check that the committed database schema matches the code
         run: |
           # Room writes the table layout to core/storage/schemas during the build.
@@ -218,7 +235,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb shell getconf PAGE_SIZE
-            JAVA_HOME="$JAVA_HOME_17_X64" timeout 1500 ./gradlew --no-daemon --continue :core:storage:connectedDebugAndroidTest :app:connectedDebugAndroidTest || (adb logcat -d -s SQLiteConnection SQLiteDatabase SQLiteLog EncryptedStorageTest TestRunner AndroidRuntime MainWatch | tail -400; adb logcat -d "*:W" | tail -300; exit 1)
+            JAVA_HOME="$JAVA_HOME_17_X64" timeout 1500 ./gradlew --no-daemon --continue :core:storage:connectedDebugAndroidTest :app:connectedDebugAndroidTest || (adb logcat -d -s SQLiteConnection SQLiteDatabase SQLiteLog EncryptedStorageTest TestRunner AndroidRuntime MainWatch SpeedTest | tail -400; adb logcat -d "*:W" | tail -300; exit 1)
+            adb logcat -d -s SpeedTest | tail -40
 
       - name: Print failed device tests
         if: always()

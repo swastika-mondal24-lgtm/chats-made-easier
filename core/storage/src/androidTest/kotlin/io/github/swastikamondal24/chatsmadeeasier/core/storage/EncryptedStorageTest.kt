@@ -83,6 +83,31 @@ class EncryptedStorageTest {
         dao.insertFindingCounts(listOf(ScanFindingCountEntity(chatId, batch, "PHONE", "LOW", 2, 1)))
     }
 
+    /**
+     * Step 10: the debug speed test has its own store. Creating and deleting it
+     * must leave the saved-chats key alone (a reset deletes every key in its
+     * own namespace, so a shared namespace would wipe the person's chats).
+     */
+    @Test
+    fun speedTestStoreNeverTouchesTheSavedChatsKey() = runBlocking {
+        opened(storage.open(createIfMissing = true))
+        val speed = SavedChatStorage.create(
+            context,
+            KeyPolicy(allowSoftwareKeys = true),
+            "speed-" + UUID.randomUUID(),
+            KeyProtector.SPEED_TEST_ALIAS_PREFIX
+        )
+        try {
+            opened(speed.open(createIfMissing = true))
+            assertEquals(ResetResult.Completed, speed.deleteAll())
+        } finally {
+            speed.files.directory.deleteRecursively()
+        }
+        storage.close()
+        val again = opened(storage.open(createIfMissing = false))
+        assertFalse("the saved-chats store must reopen, not be recreated", again.created)
+    }
+
     @Test
     fun createSaveCloseAndReopen() = runBlocking<Unit> {
         assertEquals(StorageOpenResult.NotCreated, storage.open(createIfMissing = false))

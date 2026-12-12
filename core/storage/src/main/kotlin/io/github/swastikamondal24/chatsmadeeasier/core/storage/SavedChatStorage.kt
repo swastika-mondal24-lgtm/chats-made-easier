@@ -119,11 +119,28 @@ class SavedChatStorage internal constructor(
             instance ?: create(context.applicationContext, KeyPolicy()).also { instance = it }
         }
 
-        internal fun create(context: Context, policy: KeyPolicy, directoryName: String = DIRECTORY): SavedChatStorage {
+        /**
+         * A separate store for the debug speed test (step 10, ADR 0016): its own
+         * folder and its own Keystore alias namespace, so running, failing or
+         * resetting the speed test can never touch the person's saved chats.
+         * Only synthetic chats go in it. Not a process-wide instance: the caller
+         * deletes it with [deleteAll] when the run ends.
+         */
+        @SpeedTestOnly
+        fun forSpeedTest(context: Context, policy: KeyPolicy = KeyPolicy()): SavedChatStorage =
+            create(context.applicationContext, policy, SPEED_TEST_DIRECTORY, KeyProtector.SPEED_TEST_ALIAS_PREFIX)
+
+        internal fun create(
+            context: Context,
+            policy: KeyPolicy,
+            directoryName: String = DIRECTORY,
+            aliasPrefix: String = KeyProtector.ALIAS_PREFIX
+        ): SavedChatStorage {
             val files = StorageFiles(File(context.noBackupFilesDir, directoryName))
-            return SavedChatStorage(context, files, KeyLifecycle(files, KeystoreKeyProtector(), policy))
+            return SavedChatStorage(context, files, KeyLifecycle(files, KeystoreKeyProtector(aliasPrefix), policy))
         }
 
         private const val DIRECTORY = "saved-chats"
+        private const val SPEED_TEST_DIRECTORY = "speed-test"
     }
 }
