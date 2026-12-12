@@ -42,6 +42,8 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ReportScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ReviewScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SaveScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SavedChatScreen
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SearchActions
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.StatisticsScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.TranscriptScreen
 
 /**
@@ -137,9 +139,21 @@ fun AppRoot(vm: ImportViewModel) {
                             picker.launch(PICKER_TYPES)
                         },
                         onDelete = { vm.deleteSaved(saved.chatId) },
-                        onBack = { vm.back() }
+                        onBack = { vm.back() },
+                        onStatistics = vm::openStatistics,
+                        search = SearchActions(
+                            onOpen = vm::openSavedSearch,
+                            onClose = vm::closeSavedSearch,
+                            onQuery = vm::setSavedSearchQuery,
+                            onRun = vm::runSavedSearch,
+                            onOpenResult = vm::openSearchResult,
+                            onFromStart = vm::savedFromStart,
+                            onFocusShown = vm::focusShown
+                        )
                     )
                 }
+
+                Screen.Statistics -> state.stats?.let { StatisticsScreen(it, onBack = { vm.back() }) }
 
                 is Screen.Importing -> ProgressScreen(screen, vm::cancelImport)
 
@@ -184,7 +198,8 @@ fun AppRoot(vm: ImportViewModel) {
                         onReview = { vm.open(Screen.Review) },
                         onDictionary = { vm.open(Screen.Dictionary) },
                         onBack = { if (vm.backWouldCloseChat()) confirmClose = true else vm.back() },
-                        onSave = if (state.destination.saves) vm::openSave else null
+                        onSave = if (state.destination.saves) vm::openSave else null,
+                        onStatistics = vm::openStatistics
                     )
                 }
 

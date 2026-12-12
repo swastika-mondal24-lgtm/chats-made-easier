@@ -120,7 +120,9 @@ fun ConversationScreen(
     onDictionary: () -> Unit,
     onBack: () -> Unit,
     /** Step 9b: set when this import goes to a saved chat. */
-    onSave: (() -> Unit)? = null
+    onSave: (() -> Unit)? = null,
+    /** Step 11: statistics, offered once the checks are complete. */
+    onStatistics: () -> Unit = {}
 ) {
     val rows = remember(session.messages) { rowsOf(session.messages) }
     val count = session.messages.size
@@ -171,6 +173,9 @@ fun ConversationScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                     ScreenTitle(stringResource(R.string.conversation_title))
                     StatusBanner(session, onReview, onDictionary)
+                    if (session.verified) {
+                        QuietButton(stringResource(R.string.open_stats), onStatistics, Modifier.testTag("open_stats"))
+                    }
                     if (!session.display.originalsAvailable) Muted(stringResource(R.string.original_unavailable))
                     if (mode != ViewMode.ORIGINAL) Muted(stringResource(R.string.masked_note))
                 }

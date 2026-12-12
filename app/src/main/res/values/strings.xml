@@ -378,4 +378,59 @@
     <string name="notice_delete_failed">Deleting didn\'t finish. Try again.</string>
     <string name="notice_closed_privacy">Closed after 5 minutes in the background.</string>
     <string name="notice_saved_chat_gone">That saved chat no longer exists. Choose again.</string>
+    <!-- Step 11: statistics and search -->
+    <string name="open_stats">Statistics</string>
+    <string name="stats_kicker">Statistics</string>
+    <string name="stats_title">Chat statistics</string>
+    <string name="stats_exact_note">Exact counts from the checked, masked messages, worked out on this phone. Nothing leaves it.</string>
+    <string name="stats_needs_check">This saved chat was checked with an older version of the app. Add the export again to check it; statistics are available after that.</string>
+    <string name="stats_failed">The statistics could not be worked out. Go back and try again.</string>
+    <string name="stats_overview">Overview</string>
+    <string name="stats_messages">Messages</string>
+    <string name="stats_members">Members</string>
+    <string name="stats_dates">Dates</string>
+    <string name="stats_date_range">%1$s to %2$s</string>
+    <string name="stats_active_days">Days with messages</string>
+    <string name="stats_of">%1$d of %2$d</string>
+    <string name="stats_media">Photos, videos and other media</string>
+    <string name="stats_deleted">Deleted messages</string>
+    <string name="stats_links">Links</string>
+    <string name="stats_per_member">Who writes</string>
+    <string name="stats_member_share">%1$d · %2$d%%</string>
+    <string name="stats_member_details">%1$s words a message · started %2$d conversations · %3$d media</string>
+    <string name="stats_reply">replies in about %1$s</string>
+    <string name="stats_activity">When</string>
+    <string name="stats_by_hour">By hour of the day</string>
+    <string name="stats_by_weekday">By day of the week</string>
+    <string name="stats_peak_hour">Most messages are sent at %1$d:00</string>
+    <string name="stats_peak_day">Most messages are sent on %1$s</string>
+    <string name="stats_busiest_day">Busiest day</string>
+    <plurals name="stats_day_messages">
+        <item quantity="one">%1$s (%2$d message)</item>
+        <item quantity="other">%1$s (%2$d messages)</item>
+    </plurals>
+    <string name="stats_streak">Longest run of days</string>
+    <plurals name="stats_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="stats_silence">Longest silence</string>
+    <string name="stats_top_words">Top words</string>
+    <string name="stats_top_emoji">Top emoji</string>
+    <string name="duration_days">%1$d d %2$d h</string>
+    <string name="duration_hours">%1$d h %2$d min</string>
+    <string name="duration_minutes">%1$d min</string>
+    <string name="duration_under_minute">under a minute</string>
+    <string name="search_open">Search</string>
+    <string name="search_hint">Search this chat</string>
+    <string name="search_close">Close search</string>
+    <string name="search_note">Searches the masked text. Member names work too.</string>
+    <string name="search_none">No messages found.</string>
+    <string name="search_failed">The search did not work. Try again.</string>
+    <plurals name="search_count">
+        <item quantity="one">%1$d message found, newest first</item>
+        <item quantity="other">%1$d messages found, newest first</item>
+    </plurals>
+    <string name="saved_from_result">Showing from a search result</string>
+    <string name="saved_back_to_start">Back to the start</string>
 </resources>

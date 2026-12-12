@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
@@ -164,6 +165,12 @@ interface ChatShelf {
 
     suspend fun memberNames(chatId: ChatId): Map<Alias, String>
 
+    /** Step 11: messages whose masked text contains [text], newest first; null if storage failed. */
+    suspend fun search(chatId: ChatId, text: String): List<SavedMessage>?
+
+    /** Step 11: exact statistics of a saved chat; refused while it needs re-checking. */
+    suspend fun statistics(chatId: ChatId, needsCheck: Boolean): StatsResult
+
     suspend fun delete(chatId: ChatId): Boolean
 
     /** Deletes every saved chat and the key. True when nothing is left. */
@@ -194,9 +201,23 @@ interface ChatShelf {
 
             override suspend fun memberNames(chatId: ChatId): Map<Alias, String> = emptyMap()
 
+            override suspend fun search(chatId: ChatId, text: String): List<SavedMessage>? = null
+
+            override suspend fun statistics(chatId: ChatId, needsCheck: Boolean): StatsResult = StatsResult.Failed
+
             override suspend fun delete(chatId: ChatId) = false
 
             override suspend fun deleteAll() = false
         }
     }
+}
+
+/** Step 11: the outcome of computing statistics. */
+sealed interface StatsResult {
+    class Ready(val stats: ChatStats) : StatsResult
+
+    /** The chat was saved with an older parser, masking or scanner: check again first (ADR 0017). */
+    data object NeedsCheck : StatsResult
+
+    data object Failed : StatsResult
 }

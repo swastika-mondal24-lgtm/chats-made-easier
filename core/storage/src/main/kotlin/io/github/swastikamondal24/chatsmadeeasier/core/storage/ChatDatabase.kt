@@ -194,6 +194,17 @@ internal interface ConversationDao {
             "WHERE chat_id = :chatId AND sequence >= :fromSequence ORDER BY sequence LIMIT :limit"
     )
     suspend fun page(chatId: String, fromSequence: Long, limit: Int): List<MessageRow>
+
+    /**
+     * Step 11: messages whose masked text contains [pattern] (a LIKE pattern,
+     * already escaped by the caller), newest first. Runs inside the encrypted
+     * database; no separate search index exists on disk.
+     */
+    @Query(
+        "SELECT id, sequence, local_time, precision, sender_alias, kind, masked_text FROM messages " +
+            "WHERE chat_id = :chatId AND masked_text LIKE :pattern ESCAPE '\\' ORDER BY sequence DESC LIMIT :limit"
+    )
+    suspend fun search(chatId: String, pattern: String, limit: Int): List<MessageRow>
 }
 
 internal class AliasKeyRow(val digest: ByteArray, val alias: String)

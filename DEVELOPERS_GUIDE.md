@@ -1567,3 +1567,77 @@ four targets, flagged 0, "added by newer export: 1,000", no PROBLEM line.
   store would have deleted the first store's key on creation or reset.
 - **Tech debt**: no frame-time (jank) measurement yet.
 - **Performance**: targets are proposals until the first S24+ run.
+
+## 18. Chat statistics and search (Phase 1, step 11)
+
+Decision record: [ADR 0017](docs/adr/0017-chat-statistics.md).
+
+### Purpose
+
+The first analysis: exact numbers about a chat (who writes how much, when,
+reply times, top words and emoji), and search inside a saved chat. No model.
+
+### Architecture
+
+```
+Conversation (checked) --VerifiedConversation--> AnalysisInput.of ----\
+Saved chat --StoreShelf reads all pages--> AnalysisInput.ofSaved ------> ChatStats.of (one pass)
+                     (@VerifiedWhenSaved, null if "Check again")              |
+                                                                     StatsView -> StatisticsScreen
+Saved chat search box -> ImportViewModel.runSavedSearch
+   query + tags of members whose saved name matches -> ConversationStore.search (LIKE, encrypted DB)
+   tap a result -> the chat reloads from 5 messages before it and scrolls to it
+```
+
+| File | Responsibility |
+|---|---|
+| `core/analysis/.../AnalysisInput.kt` | The only input analysis accepts; private constructor, two checked doors |
+| `core/analysis/.../ChatStats.kt` | All statistics in one pass; counting rules in its KDoc |
+| `core/analysis/.../Text.kt` | Words (any script), filler words, emoji |
+| `core/storage/.../ConversationStore.kt` | `search(chatId, text)`; LIKE wildcards in the text are escaped |
+| `app/.../importing/StoreShelf.kt` | Reads a saved chat page by page for statistics; search mapping |
+| `app/.../importing/ImportViewModel.kt` | `openStatistics`, search actions, focus after a result |
+| `app/.../ui/screens/StatisticsScreen.kt` | Cards and Canvas bar charts |
+| `app/.../ui/screens/SavingScreens.kt` | Saved chat: pinned Search, Statistics, Show names; header now scrolls |
+
+### Kotlin concepts
+
+- **Private constructor + factory functions** (`AnalysisInput`): like a C++
+  class with a private constructor and static `create` functions that check
+  their arguments. Nothing else can make one.
+- **`@RequiresOptIn`** (`@VerifiedWhenSaved`): calling the function is a
+  compile error unless the caller writes `@OptIn(...)`, a visible promise.
+- **Canvas**: a Composable you draw on with `drawRoundRect`, like an HTML canvas.
+
+### Alternatives
+
+- A chart library: one more dependency for two bar charts. Rejected.
+- SQLite FTS for search: faster on huge chats but writes another copy of the
+  text (and needs its own deletion story). `LIKE` first; FTS only if measured.
+- Statistics from the screen's display data: would mix the display and
+  analysis pathways (ADR 0014). Rejected.
+
+### How to test
+
+- `./gradlew :core:analysis:test` (7 tests; prints the 50,000-message time,
+  about 0.1 s on a desktop).
+- `./gradlew :app:testDebugUnitTest` (SavingFlowTest: 5 new statistics and search tests).
+- Device: `:core:storage:connectedDebugAndroidTest` includes
+  `searchFindsMaskedTextNewestFirstAndTreatsWildcardsLiterally`.
+- On the S24+: open a saved chat, tap Statistics (expect counts that match
+  the chat), tap Search, type a word, then a member's name; tap a result
+  (the chat opens there; "Back to the start" returns to the top).
+
+### Edge cases
+
+- One member: share 100 %, no reply time. Empty or system-only chat: zeros.
+- A saved chat marked "Check again": statistics refused with an explanation.
+- Search for `%` or `_`: matched literally. Blank search: nothing.
+- Leaving the app for 5 minutes: the saved chat, its statistics and search close.
+
+### Flags
+
+- **Privacy**: top words can be personal; they live only while the chat is open.
+- **Performance**: statistics read the whole saved chat into memory (about
+  10 MB at 50,000 messages); fine on the S24+, to watch on small phones.
+- **Tech debt**: emoji counted per code point (family emoji split).

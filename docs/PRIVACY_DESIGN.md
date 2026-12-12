@@ -225,6 +225,18 @@ Design in [ADR 0015](adr/0015-saved-chats-and-member-names.md).
 - **Deleting** removes a chat with its names and digests; "Delete all" removes
   every chat and the key, after the person types DELETE.
 
+## Statistics and search (Phase 1, step 11)
+
+Design in [ADR 0017](adr/0017-chat-statistics.md).
+
+- Statistics read only checked, masked messages (`AnalysisInput`); never
+  originals, reveals, or a chat that still needs review or re-checking.
+- Computed on the phone, shown on screen, never stored or sent.
+- Search runs inside the encrypted database on masked text; no search index
+  is written. Results are dropped when the chat closes.
+- Top words may still be personal (topics, places). They are treated like the
+  chat itself: shown only while the chat is open.
+
 ## Speed test (Phase 1, step 10, debug builds only)
 
 Design in [ADR 0016](adr/0016-on-phone-speed-test.md).

@@ -245,4 +245,29 @@ class ConversationStoreTest {
         assertTrue(ok(store.memberNames(saved.chatId)).isEmpty())
         assertEquals(0, db().conversationDao().rowsBelongingTo(saved.chatId.value))
     }
+
+    /** Step 11: search runs on masked text, newest first; LIKE wildcards in the query are literal. */
+    @Test
+    fun searchFindsMaskedTextNewestFirstAndTreatsWildcardsLiterally() = runBlocking<Unit> {
+        val t = ticket(SaveTarget.NewChat)
+        val conversation = import(
+            export(*base, Triple(605, "Asha Rao", "the station is closed"), Triple(606, "Ravi Kumar", "100% sure")),
+            t
+        )
+        val saved = store.save(t, conversation) as SaveResult.Saved
+
+        val station = ok(store.search(saved.chatId, "STATION"))
+        assertEquals(
+            listOf("the station is closed", "are we still meeting at the station"),
+            station.map {
+                it.maskedText
+            }
+        )
+        assertEquals(listOf("100% sure"), ok(store.search(saved.chatId, "0%")).map { it.maskedText })
+        assertTrue(ok(store.search(saved.chatId, "%")).size == 1)
+        assertTrue(ok(store.search(saved.chatId, "_")).isEmpty())
+        assertTrue(ok(store.search(saved.chatId, "   ")).isEmpty())
+        // Real names are not in masked text; their tags are.
+        assertTrue(ok(store.search(saved.chatId, "Asha")).isEmpty())
+    }
 }

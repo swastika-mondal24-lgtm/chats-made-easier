@@ -1,5 +1,9 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisInput
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.VerifiedWhenSaved
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewAction
@@ -104,6 +108,21 @@ class SavingFlowTest {
             stored[chatId]?.filter { it.sequence >= fromSequence }?.take(limit)
 
         override suspend fun memberNames(chatId: ChatId) = lastNames
+
+        override suspend fun search(chatId: ChatId, text: String): List<SavedMessage>? = stored[chatId]?.filter {
+            it.maskedText.contains(text, ignoreCase = true)
+        }?.sortedByDescending { it.sequence }
+
+        @OptIn(VerifiedWhenSaved::class)
+        override suspend fun statistics(chatId: ChatId, needsCheck: Boolean): StatsResult {
+            if (needsCheck) return StatsResult.NeedsCheck
+            val messages = stored[chatId] ?: return StatsResult.Failed
+            val input = AnalysisInput.ofSaved(
+                messages.map { AnalysisMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText) },
+                needsReverification = false
+            ) ?: return StatsResult.NeedsCheck
+            return StatsResult.Ready(ChatStats.of(input))
+        }
 
         override suspend fun delete(chatId: ChatId): Boolean {
             list.value = list.value.filter { it.chatId != chatId }
@@ -338,5 +357,113 @@ class SavingFlowTest {
         assertNull(vm.state.value.saved)
         assertEquals(Screen.Home, vm.state.value.screen)
         assertEquals(Notice.CLOSED_FOR_PRIVACY, vm.state.value.notice)
+    }
+
+    // ---- step 11: statistics and search -------------------------------------------
+
+    private fun TestScope.saveNew(vm: ImportViewModel, shelf: FakeShelf, vararg texts: String): ChatId {
+        offer(vm, chat(*texts))
+        vm.chooseDestination(Destination.NewChat)
+        advanceUntilIdle()
+        shelf.plan = SavePlan.New(texts.size)
+        vm.openSave()
+        advanceUntilIdle()
+        vm.save()
+        advanceUntilIdle()
+        return vm.state.value.saved!!.chatId
+    }
+
+    @Test fun `statistics of a checked temporary chat, and back returns to it`() = runTest(dispatcher) {
+        val vm = vm(FakeShelf())
+        offer(vm, chat(*clean))
+        vm.chooseDestination(Destination.JustLook)
+        advanceUntilIdle()
+        assertEquals(Screen.Report, vm.state.value.screen)
+        vm.openStatistics()
+        advanceUntilIdle()
+        val stats = vm.state.value.stats!!
+        assertEquals(Screen.Statistics, vm.state.value.screen)
+        assertFalse(stats.loading)
+        assertEquals(clean.size, stats.stats!!.messages)
+        assertEquals(setOf("Asha Rao", "Ravi Kumar"), stats.names.values.toSet())
+        assertTrue(vm.back())
+        assertEquals(Screen.Report, vm.state.value.screen)
+    }
+
+    @Test fun `no statistics while messages still need review`() = runTest(dispatcher) {
+        val vm = vm(FakeShelf())
+        offer(vm, chat(spelledPhone, *clean))
+        vm.chooseDestination(Destination.JustLook)
+        advanceUntilIdle()
+        vm.openStatistics()
+        advanceUntilIdle()
+        assertEquals(Screen.Report, vm.state.value.screen)
+        assertNull(vm.state.value.stats)
+    }
+
+    @Test fun `saved chat statistics, then closing the chat drops them`() = runTest(dispatcher) {
+        val shelf = FakeShelf()
+        val vm = vm(shelf)
+        saveNew(vm, shelf, *clean)
+        vm.openStatistics()
+        advanceUntilIdle()
+        assertEquals(clean.size, vm.state.value.stats!!.stats!!.messages)
+        assertTrue(vm.back())
+        assertEquals(Screen.SavedChat, vm.state.value.screen)
+        assertTrue(vm.back())
+        assertEquals(Screen.Home, vm.state.value.screen)
+        assertNull("statistics are private: dropped with the chat", vm.state.value.stats)
+    }
+
+    @Test fun `a saved chat that needs checking is not analysed`() = runTest(dispatcher) {
+        val shelf = FakeShelf()
+        val vm = vm(shelf)
+        val id = saveNew(vm, shelf, *clean)
+        vm.back()
+        shelf.list.value = shelf.list.value.map { it.copy(needsCheck = true) }
+        advanceUntilIdle()
+        vm.openSavedChat(id)
+        advanceUntilIdle()
+        vm.openStatistics()
+        advanceUntilIdle()
+        val stats = vm.state.value.stats!!
+        assertTrue(stats.needsCheck)
+        assertNull(stats.stats)
+    }
+
+    @Test fun `search finds text and a member's name, newest first, and opens a result in context`() = runTest(
+        dispatcher
+    ) {
+        val shelf = FakeShelf()
+        val vm = vm(shelf)
+        val texts = (1..12).map { "message $it about class" }.toTypedArray() +
+            arrayOf("meet at the station", "Ravi Kumar is at the station", "done")
+        saveNew(vm, shelf, *texts)
+        vm.openSavedSearch()
+        vm.setSavedSearchQuery("station")
+        vm.runSavedSearch()
+        advanceUntilIdle()
+        val found = vm.state.value.saved!!.search!!.results!!
+        assertEquals(2, found.size)
+        assertTrue("newest first", found[0].sequence > found[1].sequence)
+
+        // "ravi" is not in the masked text, but Ravi Kumar's tag is.
+        vm.setSavedSearchQuery("ravi")
+        vm.runSavedSearch()
+        advanceUntilIdle()
+        val byName = vm.state.value.saved!!.search!!.results!!
+        assertEquals(1, byName.size)
+        assertTrue(byName[0].maskedText.contains("PERSON_"))
+
+        vm.openSearchResult(byName[0].sequence)
+        advanceUntilIdle()
+        val v = vm.state.value.saved!!
+        assertNull(v.search)
+        assertEquals(byName[0].sequence, v.focus)
+        assertEquals(byName[0].sequence - 5, v.startSequence)
+        assertEquals(v.startSequence, v.messages.first().sequence)
+        vm.savedFromStart()
+        advanceUntilIdle()
+        assertEquals(0L, vm.state.value.saved!!.messages.first().sequence)
     }
 }

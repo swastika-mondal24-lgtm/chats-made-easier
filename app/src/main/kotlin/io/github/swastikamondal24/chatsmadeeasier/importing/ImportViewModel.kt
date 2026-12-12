@@ -2,6 +2,8 @@ package io.github.swastikamondal24.chatsmadeeasier.importing
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisInput
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ActionResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.FinishResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
@@ -78,6 +80,8 @@ class ImportViewModel(
     private var prepared: PreparedSave? = null
     private var shelfJob: Job? = null
     private var savedJob: Job? = null
+    private var searchJob: Job? = null
+    private var statsJob: Job? = null
 
     init {
         if (shelf.available) loadShelf()
@@ -475,7 +479,8 @@ class ImportViewModel(
     }
 
     private suspend fun loadPage(chatId: ChatId) {
-        val from = _state.value.saved?.messages?.lastOrNull()?.sequence?.plus(1) ?: 0L
+        val v0 = _state.value.saved
+        val from = v0?.messages?.lastOrNull()?.sequence?.plus(1) ?: v0?.startSequence ?: 0L
         val page = shelf.page(chatId, from, SAVED_PAGE)
         _state.update { s ->
             val v = s.saved?.takeIf { it.chatId == chatId } ?: return@update s
@@ -486,6 +491,120 @@ class ImportViewModel(
                     v.copy(messages = v.messages + page, loading = false, endReached = page.size < SAVED_PAGE)
                 }
             )
+        }
+    }
+
+    // ---- search and statistics (step 11) ---------------------------------------
+
+    fun openSavedSearch() = _state.update { s ->
+        s.copy(saved = s.saved?.copy(search = s.saved.search ?: SearchView()))
+    }
+
+    fun closeSavedSearch() {
+        searchJob?.cancel()
+        _state.update { s -> s.copy(saved = s.saved?.copy(search = null)) }
+    }
+
+    fun setSavedSearchQuery(query: String) = _state.update { s ->
+        s.copy(saved = s.saved?.copy(search = s.saved.search?.copy(query = query.take(MAX_QUERY))))
+    }
+
+    /**
+     * Searches the open saved chat's masked text. A member's saved name finds
+     * their tag too (the text holds PERSON_2, not "Ravi"), so typing a name works.
+     */
+    fun runSavedSearch() {
+        val v = _state.value.saved ?: return
+        val query = v.search?.query?.trim().orEmpty()
+        if (query.isEmpty()) return
+        searchJob?.cancel()
+        _state.update { s ->
+            s.copy(saved = s.saved?.copy(search = s.saved.search?.copy(loading = true, failed = false)))
+        }
+        searchJob = viewModelScope.launch {
+            val needles =
+                listOf(query) + v.names.filterValues { it.contains(query, ignoreCase = true) }.keys.map { it.value }
+            var failed = false
+            val found = needles.flatMap { needle ->
+                shelf.search(v.chatId, needle)
+                    ?: emptyList<SavedMessage>().also { failed = true }
+            }
+                .distinctBy { it.sequence }
+                .sortedByDescending { it.sequence }
+                .take(MAX_RESULTS)
+            _state.update { s ->
+                val cur = s.saved?.takeIf { it.chatId == v.chatId } ?: return@update s
+                s.copy(saved = cur.copy(search = cur.search?.copy(results = found, loading = false, failed = failed)))
+            }
+        }
+    }
+
+    /** Opens the chat at a search result, with a few messages of context before it. */
+    fun openSearchResult(sequence: Long) =
+        restartSavedAt((sequence - CONTEXT_BEFORE).coerceAtLeast(0), focus = sequence)
+
+    /** Back to the first message after opening a search result. */
+    fun savedFromStart() = restartSavedAt(0, focus = null)
+
+    private fun restartSavedAt(start: Long, focus: Long?) {
+        val v = _state.value.saved ?: return
+        savedJob?.cancel()
+        searchJob?.cancel()
+        _state.update {
+            it.copy(
+                saved = v.copy(
+                    messages = emptyList(),
+                    startSequence = start,
+                    focus = focus,
+                    endReached = false,
+                    loading = true,
+                    failed = false,
+                    search = null
+                )
+            )
+        }
+        savedJob = viewModelScope.launch { loadPage(v.chatId) }
+    }
+
+    /** The screen has scrolled to the focused message. */
+    fun focusShown() = _state.update { s -> s.copy(saved = s.saved?.copy(focus = null)) }
+
+    /**
+     * Statistics of what is open: a saved chat (read from storage) or the
+     * temporary chat once its checks are complete. Never of a chat that still
+     * needs review: there is no VerifiedConversation yet.
+     */
+    fun openStatistics() {
+        val s = _state.value
+        val savedView = s.saved
+        val conversation = verified
+        statsJob?.cancel()
+        if (s.screen == Screen.SavedChat && savedView != null) {
+            _state.update { it.copy(stats = StatsView(savedView.title, savedView.names)) }
+            show(Screen.Statistics, clearStack = false)
+            statsJob = viewModelScope.launch {
+                val r = shelf.statistics(savedView.chatId, savedView.needsCheck)
+                _state.update { st ->
+                    st.copy(
+                        stats = st.stats?.copy(
+                            loading = false,
+                            stats = (r as? StatsResult.Ready)?.stats,
+                            needsCheck = r == StatsResult.NeedsCheck,
+                            failed = r == StatsResult.Failed
+                        )
+                    )
+                }
+            }
+        } else if (conversation != null && s.session != null) {
+            val names = memberNames(s.session)
+            _state.update { it.copy(stats = StatsView("", names)) }
+            show(Screen.Statistics, clearStack = false)
+            val id = sessionId
+            statsJob = viewModelScope.launch {
+                val stats = withContext(work) { ChatStats.of(AnalysisInput.of(conversation)) }
+                if (id != sessionId) return@launch
+                _state.update { st -> st.copy(stats = st.stats?.copy(loading = false, stats = stats)) }
+            }
         }
     }
 
@@ -511,8 +630,12 @@ class ImportViewModel(
     private fun closeSaved() {
         savedJob?.cancel()
         savedJob = null
-        _state.update { it.copy(saved = null, view = ViewPrefs()) }
-        if (_state.value.screen == Screen.SavedChat) show(Screen.Home, clearStack = true)
+        searchJob?.cancel()
+        statsJob?.cancel()
+        _state.update { it.copy(saved = null, stats = null, view = ViewPrefs()) }
+        val screen = _state.value.screen
+        val onSavedScreen = screen == Screen.SavedChat || (screen == Screen.Statistics && _state.value.session == null)
+        if (onSavedScreen) show(Screen.Home, clearStack = true)
     }
 
     // ---- display-only ------------------------------------------------------
@@ -631,6 +754,8 @@ class ImportViewModel(
         prepared = null
         savedJob?.cancel()
         savedJob = null
+        searchJob?.cancel()
+        statsJob?.cancel()
         backStack.clear()
         _state.update {
             it.copy(
@@ -639,6 +764,7 @@ class ImportViewModel(
                 busy = false,
                 save = null,
                 saved = null,
+                stats = null,
                 destination = Destination.JustLook
             )
         }
@@ -697,5 +823,7 @@ class ImportViewModel(
         private const val PROGRESS_STEP = 500
         private const val MAX_QUERY = 100
         private const val SAVED_PAGE = 500
+        private const val MAX_RESULTS = 200
+        private const val CONTEXT_BEFORE = 5L
     }
 }
