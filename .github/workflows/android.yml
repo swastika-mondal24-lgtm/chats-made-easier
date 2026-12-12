@@ -42,17 +42,36 @@ jobs:
           expected=$(curl -fsSL "https://services.gradle.org/distributions/gradle-${version}-wrapper.jar.sha256")
           echo "${expected}  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
 
+      - name: Cache downloaded Gradle dependencies
+        # Maven Central answers HTTP 429 (rate limited) to busy GitHub runner
+        # addresses; that was the intermittent "plugin not found" failure.
+        # Reusing ~/.gradle downloads between runs avoids most requests.
+        # Keyed on every file that pins versions, so a version change starts clean.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
+
       - name: Resolve plugins and dependencies (verbose network log on failure)
         run: |
           # Runs first, at --info level, so that if a download fails the log
           # shows which repository answered what. Results are cached in
           # ~/.gradle for the following steps.
+          # A rate limit (HTTP 429) clears after a minute or so: try three times.
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          if ! ./gradlew --no-daemon --info help > resolve.log 2>&1; then
-            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD " resolve.log | tail -200
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --info help > resolve.log 2>&1; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -q "HTTP 429" resolve.log; then
+              echo "Rate limited by a repository (attempt $attempt); waiting 90 s"
+              sleep 90
+              continue
+            fi
+            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD |HTTP 4|HTTP 5" resolve.log | tail -200
             tail -60 resolve.log
             exit 1
-          fi
+          done
 
       - name: Build, unit tests, Android Lint and ktlint
         run: |
@@ -132,17 +151,36 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Cache downloaded Gradle dependencies
+        # Maven Central answers HTTP 429 (rate limited) to busy GitHub runner
+        # addresses; that was the intermittent "plugin not found" failure.
+        # Reusing ~/.gradle downloads between runs avoids most requests.
+        # Keyed on every file that pins versions, so a version change starts clean.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties', '**/*.gradle.kts') }}
+
       - name: Resolve plugins and dependencies (verbose network log on failure)
         run: |
           # Runs first, at --info level, so that if a download fails the log
           # shows which repository answered what. Results are cached in
           # ~/.gradle for the following steps.
+          # A rate limit (HTTP 429) clears after a minute or so: try three times.
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          if ! ./gradlew --no-daemon --info help > resolve.log 2>&1; then
-            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD " resolve.log | tail -200
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --info help > resolve.log 2>&1; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -q "HTTP 429" resolve.log; then
+              echo "Rate limited by a repository (attempt $attempt); waiting 90 s"
+              sleep 90
+              continue
+            fi
+            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD |HTTP 4|HTTP 5" resolve.log | tail -200
             tail -60 resolve.log
             exit 1
-          fi
+          done
 
       - name: Build the test APKs before the emulator starts
         run: |
