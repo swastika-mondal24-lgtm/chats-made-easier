@@ -9,7 +9,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
 import io.github.swastikamondal24.chatsmadeeasier.importing.ImportViewModel
@@ -106,11 +105,15 @@ class ImportFlowTest {
         compose.onNodeWithTag("finish_review").performClick()
 
         compose.waitUntilExactlyOneExists(hasTestTag("status_checked"), timeout)
-        // Original view first: the person's words, on screen only.
-        // Small screens (API 29 emulator) show only the header at first: scroll the list.
-        compose.onNodeWithTag("messages").performScrollToNode(hasText("Asha Rao", substring = true))
+        // Masked view: what analysis may read. The first message is near the top of
+        // the list in this view, even on the small API 29 screen.
+        // (Scrolling the list with performScrollToNode left Compose's test idling
+        // resource busy forever while the app's main thread sat idle, on both
+        // emulators; the app itself was not busy. So the test does not scroll.)
         compose.onNodeWithTag("mode_masked").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("messages").performScrollToNode(hasText("PHONE_1", substring = true))
+        compose.waitUntilAtLeastOneExists(hasText("PHONE_1", substring = true), timeout)
+        // Display-only reveal: tags turn back into the person's names on screen.
+        compose.onNodeWithTag("reveal_all").performClick()
+        compose.waitUntilAtLeastOneExists(hasText("Asha Rao", substring = true), timeout)
     }
 }
