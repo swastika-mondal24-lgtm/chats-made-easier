@@ -1,6 +1,7 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.privacy
 
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
+import java.lang.management.ManagementFactory
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,10 +89,16 @@ class RobustnessTest {
         }
         val s = session("Asha Rao", "Kabir Sen", "Meera Iyer")
         repeat(3) { s.maskText(messages[it]) }
-        val start = System.nanoTime()
+        // CPU time of this thread, not wall-clock time: on a shared CI runner
+        // other test tasks (Gradle runs modules in parallel) and other jobs
+        // take the CPU away, and wall time then measures them, not masking.
+        val cpu = ManagementFactory.getThreadMXBean()
+        val wallStart = System.nanoTime()
+        val start = cpu.currentThreadCpuTime
         for (m in messages) s.maskText(m)
-        val ms = (System.nanoTime() - start) / 1_000_000
-        println("Masked 50,000 messages in $ms ms")
-        assertTrue("took $ms ms, budget is 5000 ms", ms < 5_000)
+        val ms = (cpu.currentThreadCpuTime - start) / 1_000_000
+        val wallMs = (System.nanoTime() - wallStart) / 1_000_000
+        println("Masked 50,000 messages in $ms ms of CPU ($wallMs ms on the clock)")
+        assertTrue("took $ms ms of CPU, budget is 5000 ms", ms < 5_000)
     }
 }
