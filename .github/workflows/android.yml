@@ -231,6 +231,9 @@ jobs:
           api-level: ${{ matrix.api-level }}
           target: ${{ matrix.target }}
           arch: x86_64
+          # A phone-sized screen (411 x 914 dp). The default AVD is so small that
+          # the conversation header filled it and ImportFlowTest found no message.
+          profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
