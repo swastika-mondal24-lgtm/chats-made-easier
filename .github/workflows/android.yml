@@ -43,7 +43,7 @@ jobs:
       - name: Build, unit tests, Android Lint and ktlint
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          ./gradlew --no-daemon --stacktrace build
+          ./gradlew --no-daemon --stacktrace --info build
 
       - name: Check that the app requests no permissions
         run: |
