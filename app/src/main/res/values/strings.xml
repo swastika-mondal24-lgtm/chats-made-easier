@@ -437,7 +437,7 @@
         <item quantity="one">%1$d message found, newest first</item>
         <item quantity="other">%1$d messages found, newest first</item>
     </plurals>
-    <string name="search_count_capped">Too many to show them all (total: %2$d). The newest %1$d are below; add words or filters to narrow it down.</string>
+    <string name="search_count_capped">Shown: the newest %1$d. Total found: %2$d. Add words or filters to narrow it down.</string>
     <string name="find_all">All</string>
     <string name="find_links">Links</string>
     <string name="find_media">Media</string>
