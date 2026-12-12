@@ -1547,8 +1547,10 @@ SpeedTestActivity (debug launcher "CME speed test")
    under the tag `SpeedTest`; CI prints it.
 3. Storage: `:core:storage:connectedDebugAndroidTest` includes
    `speedTestStoreNeverTouchesTheSavedChatsKey`.
-4. On the S24+: install the debug APK from CI, open "CME speed test", tap
-   "Run with 50,000 messages" (about a minute), tap Copy and paste the report.
+4. On the S24+: on `main`, install the debug build from Android Studio (Run
+   with the "app" configuration, or `./gradlew installDebug`; CI does not
+   publish APKs). Open "CME speed test", tap "Run with 50,000 messages"
+   (1 to 3 minutes, phone on charge), tap Copy and paste the report.
 
 Expected: every stage listed with three times, "OK" or "MISSED" beside the
 four targets, flagged 0, "added by newer export: 1,000", no PROBLEM line.

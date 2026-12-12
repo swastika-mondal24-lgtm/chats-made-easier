@@ -92,6 +92,22 @@ jobs:
             exit 1
           done
 
+      - name: Download the device-test runner's libraries for the cache
+        run: |
+          # The emulator jobs restore this job's cache. Without this step the
+          # device-test runner's own libraries were never in it, so each
+          # emulator job downloaded them and met HTTP 429 (see build.gradle.kts).
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon resolveDeviceTestTools 2>&1 | tee tools.log; test "${PIPESTATUS[0]}" -eq 0; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -q "status code 429" tools.log; then
+              echo "Rate limited by a repository (attempt $attempt); waiting 90 s"
+              sleep 90
+              continue
+            fi
+            exit 1
+          done
+
       - name: Check that the app requests no permissions
         run: |
           tools/ci/check_permissions.sh "$APP_ID" \
@@ -238,8 +254,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb shell getconf PAGE_SIZE
-            JAVA_HOME="$JAVA_HOME_17_X64" timeout 1500 ./gradlew --no-daemon --continue :core:storage:connectedDebugAndroidTest :app:connectedDebugAndroidTest || (adb logcat -d -s SQLiteConnection SQLiteDatabase SQLiteLog EncryptedStorageTest TestRunner AndroidRuntime MainWatch SpeedTest ImportFlowTree | tail -400; adb logcat -d "*:W" | tail -300; exit 1)
-            adb logcat -d -s SpeedTest | tail -40
+            bash tools/ci/run_device_tests.sh
 
       - name: Print failed device tests
         if: always()
