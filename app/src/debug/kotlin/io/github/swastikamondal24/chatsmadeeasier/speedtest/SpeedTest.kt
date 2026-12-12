@@ -1,7 +1,7 @@
 package io.github.swastikamondal24.chatsmadeeasier.speedtest
 
 import android.os.Debug
-import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.IdentityEntry
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.IdentityVault
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportPipeline
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportResult
@@ -195,17 +195,22 @@ class SpeedTest(private val storage: SavedChatStorage, private val pipeline: Imp
         }
         // keepOriginals: the app keeps them for the Original view, so the test pays for them too.
         return when (val r = pipeline.run(source, ticket.importOptions(ImportOptions(keepOriginals = true)))) {
-            is ImportResult.Ready -> Imported(r.conversation, namesOf(r.identities.entries()), 0)
+            is ImportResult.Ready -> Imported(r.conversation, namesOf(r.conversation, r.identities), 0)
 
-            is ImportResult.ReviewRequired ->
-                Imported(r.pending.excludeFlagged(), namesOf(r.identities.entries()), r.pending.flaggedMessages)
+            is ImportResult.ReviewRequired -> {
+                val kept = r.pending.excludeFlagged()
+                Imported(kept, namesOf(kept, r.identities), r.pending.flaggedMessages)
+            }
 
             else -> throw Problem("import ended as $r")
         }
     }
 
-    private fun namesOf(entries: List<IdentityEntry>) =
-        entries.filter { it.category == "PERSON" }.associate { it.alias to it.value }
+    /** Senders' display names only, as the app saves them (ADR 0015); nothing else from the vault. */
+    private fun namesOf(conversation: VerifiedConversation, identities: IdentityVault): Map<Alias, String> =
+        conversation.messages.mapNotNullTo(LinkedHashSet()) { it.senderAlias }
+            .mapNotNull { alias -> identities.displayName(alias)?.let { alias to it } }
+            .toMap()
 
     private fun <T> ok(outcome: Outcome<T>, what: String): T = when (outcome) {
         is Outcome.Ok -> outcome.value
