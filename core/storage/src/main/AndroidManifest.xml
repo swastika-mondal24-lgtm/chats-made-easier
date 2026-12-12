@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    :core:storage requests no permissions and declares no components. The merged
+    app manifest is checked in CI (tools/ci/check_permissions.sh).
+-->
+<manifest />

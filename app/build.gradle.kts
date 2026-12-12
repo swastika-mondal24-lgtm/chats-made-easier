@@ -64,6 +64,10 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    // Encrypted saved-chat storage (step 8). Packaged now so CI checks the real
+    // release APK (permissions, 16 KB alignment of SQLCipher's native library);
+    // no screen uses it until step 9.
+    implementation(project(":core:storage"))
 
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
