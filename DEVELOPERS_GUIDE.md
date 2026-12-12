@@ -1246,3 +1246,138 @@ closed; a target chat that no longer exists.
   one transaction. Measured on the S24+ in step 9.
 - **Technical debt:** a ticket held across an app restart is lost (the person
   imports again); re-verification after an upgrade only marks chats so far.
+
+## 15. The first real screens: import, review and viewing (Phase 1, step 9a)
+
+### Purpose
+
+The app now does something end to end: share a WhatsApp export to it (or pick
+the file), see an import report, review the messages the privacy check
+flagged, and read the chat in Original, Masked or Compare view. Nothing is
+saved yet; saving, the saved-chat list and merging a later export come in 9b.
+Design decisions: [ADR 0014](docs/adr/0014-display-and-analysis-pathways.md).
+
+### Architecture
+
+```
+WhatsApp share / file picker
+        │  Intent (MainActivity)            content:// Uri
+        ▼
+ShareIntake.check ──► UriImportSource ──► ImportViewModel.offer
+                                               │ (Dispatchers.Default)
+                                               ▼
+                                     ImportPipeline.run (step 7)
+                                               │
+                 ┌─────────────────────────────┴──────────────────────────┐
+         Ready (all passed)                                  ReviewRequired
+   VerifiedConversation + LocalDisplay          PendingReview.startReview() → ReviewSession
+                 │                                                        │ typed actions, undo
+                 │                                                        ▼
+                 │                                ReviewSession.finish (full rescan)
+                 └──────────────► VerifiedConversation ◄──────────────────┘
+                                               │
+             AppState (StateFlow) ──► AppRoot ──► Report / Review / Conversation / Dictionary / Insights
+```
+
+Two pathways, never mixed:
+
+- **Analysis**: `VerifiedConversation`, masked text only, built only by a
+  passing import or `ReviewSession.finish`.
+- **Display**: `LocalDisplay` (originals, tag values, dictionary), on screen only.
+
+### Files
+
+| File | Responsibility |
+|---|---|
+| `core/ingestion/.../ReviewSession.kt` | The review engine: findings per message, typed actions bound to a revision, local rescans, undo, final full rescan. |
+| `core/ingestion/.../Display.kt` | `LocalDisplay`: originals within a memory budget, reveal of a tag's value with its risk level, the masking dictionary. |
+| `core/privacy/.../PrivacySession.kt` | New `redact`: masks a value the person chose, through the same alias registry, so it gets a stable tag. |
+| `app/.../importing/ShareIntake.kt` | Checks an incoming share (pure Kotlin, JVM-tested). |
+| `app/.../importing/UriImportSource.kt` | Reads a `content://` Uri; errors carry no file names. |
+| `app/.../importing/ImportState.kt` | Immutable screen state: which screen, the session, view choices, notices. |
+| `app/.../importing/ImportViewModel.kt` | Owns the import and review; survives rotation, not process death (on purpose). |
+| `app/.../ui/AppRoot.kt` | Picks the screen, system back, dialogs, file picker, snackbar notices. |
+| `app/.../ui/screens/*.kt` | Home, progress and questions, report, review, conversation, dictionary and insights. |
+| `app/.../ui/MessageText.kt` | Builds styled message text: tappable tags, dotted secrets, highlighted findings. |
+| `app/.../ui/Labels.kt` | Maps every engine enum to plain-language text (a new enum value fails compilation until it has words). |
+| `app/.../ui/theme/Theme.kt` | Dark design tokens: colours, spacing, shapes. |
+| `app/.../MainActivity.kt` | FLAG_SECURE, share intents, background timer. |
+
+### Kotlin and Android concepts introduced
+
+- **ViewModel**: an object Android keeps across rotation (the Activity is
+  rebuilt, the ViewModel is not). Python analogy: a controller held by a
+  registry outside the window. It does not survive process death, which is
+  exactly the privacy rule here.
+- **StateFlow**: an observable value. The screen collects it with
+  `collectAsStateWithLifecycle()` and redraws when it changes, but only while
+  the app is visible.
+- **Coroutines and dispatchers**: `viewModelScope.launch { withContext(work) { ... } }`
+  runs heavy work on a background pool and returns to the main thread for the
+  result (Python: `await loop.run_in_executor(...)`). The work dispatcher is a
+  constructor parameter so tests can run it deterministically.
+- **sealed interface**: a closed set of types (`Screen`, `ProblemKind`,
+  `ReviewAction`); `when` over it must handle every case, so a new screen
+  cannot be forgotten. C++ analogy: `std::variant` with exhaustive `visit`.
+- **LazyColumn with keys**: only the rows on screen are composed; the key
+  (message sequence) keeps scroll position stable when a review action
+  changes the list. Duplicate keys crash, which is why date headers are keyed
+  by their first message, not their date.
+- **AnnotatedString and LinkAnnotation.Clickable**: text with styled, tappable
+  ranges (like HTML spans with click handlers); used for tags, not for links
+  inside messages.
+- **produceState**: starts a coroutine from a composable and exposes its
+  result as state (the dictionary is built off the main thread this way).
+- **Intents and `launchMode="singleTop"`**: a share arrives as an Intent; with
+  singleTop a second share reaches the open window through `onNewIntent`.
+- **FLAG_SECURE**: a window flag that blocks screenshots, recording and the
+  recent-apps thumbnail.
+- **Activity Result API**: `rememberLauncherForActivityResult(OpenDocument())`
+  opens the system picker; it grants access to one file, so no storage
+  permission is needed.
+
+### How to test
+
+```
+./gradlew :core:ingestion:test :app:testDebugUnitTest
+./gradlew :app:connectedDebugAndroidTest   # emulator or the S24+
+```
+
+Expected: 43 ingestion tests (adds `ReviewSessionTest` 14), 18 app JVM tests
+(`ShareIntakeTest` 8, `ImportViewModelTest` 10) and 3 app device tests
+(`ImportFlowTest` 1, `MainActivityTest` 2).
+
+By hand on the S24+:
+
+1. In WhatsApp, export a test chat without media and share it to the app.
+   Expected: progress, then the import report with counts.
+2. If messages need review, tap Review. Try Hide this value, Leave this
+   message out, Undo, and This is not private on a name. Expected: blocked
+   items never offer "not private"; Finish shows "Privacy checks completed".
+3. In the conversation, switch Original, Masked and Compare; tap a tag;
+   try Show names and details. Expected: passwords, codes and card numbers stay
+   dotted until tapped one by one.
+4. Try a screenshot. Expected: blocked or black.
+5. Put the app in the background for over 5 minutes. Expected: "The chat was
+   closed" on return.
+6. Share the chat again while one is open. Expected: a question before the
+   open chat is replaced.
+
+### Edge cases covered
+
+A share with several files, no file, or a `file://` path; a non-chat file;
+a stale review action; a double tap while an action runs; finishing with open
+items; undo; "leave out all remaining" (with confirmation); a chat too large
+to keep originals; exports whose dates go backwards (date headers); rotation
+(keeps the chat) versus process death (clears it, and says so).
+
+### Flags
+
+- **Security:** FLAG_SECURE has no off switch yet. Display-only state is
+  never saved to a Bundle, so rotation keeps it but process death clears it.
+- **Performance:** originals roughly double the memory of an open chat (16M
+  character budget). The dictionary walks all messages, off the main thread.
+  The 50k-message S24+ benchmark is still to run.
+- **Technical debt:** navigation is a small hand-written back stack (no
+  navigation library); free-form redaction by selecting text and identity
+  merging are deferred; no screenshot regression tests yet.

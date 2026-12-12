@@ -17,6 +17,8 @@ kotlin = "2.5.0"
 # versions, so the individual Compose libraries below carry no version.
 composeBom = "2026.12.00"
 activityCompose = "1.13.0"
+# Step 9: ViewModel for Compose and lifecycle-aware state collection (AndroidX, no network).
+lifecycle = "2.11.1"
 junit = "4.13.2"
 ktlint = "1.8.0"
 # Step 8 (ADR 0013): encrypted storage. Room 3 is the current stable Room line
@@ -40,6 +42,11 @@ androidx-compose-ui = { module = "androidx.compose.ui:ui" }
 androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
 # Run directly (see root build.gradle.kts), not through a third-party Gradle plugin.
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }

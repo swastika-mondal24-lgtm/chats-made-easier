@@ -37,7 +37,13 @@ data class ImportOptions(
      * secret (re-import keeps its aliases) or a fresh secret (new saved chat).
      * Null for "Analyse once": no digests are computed.
      */
-    val continuation: AliasContinuation? = null
+    val continuation: AliasContinuation? = null,
+    /**
+     * Step 9: keep each message's original text in memory for the person's own
+     * original and compare views (display only, never analysed or saved). Off by
+     * default; dropped for chats above [ImportLimits.maxOriginalChars].
+     */
+    val keepOriginals: Boolean = false
 )
 
 /**
@@ -62,7 +68,12 @@ data class ImportLimits(
     /** Longest entry name accepted. */
     val maxEntryNameChars: Int = 512,
     /** Largest text file streamed from a reopenable source. */
-    val maxTextFileBytes: Long = 256L * 1024 * 1024
+    val maxTextFileBytes: Long = 256L * 1024 * 1024,
+    /**
+     * Step 9: most original-text characters kept for display (16 million, about 32 MB of
+     * Java strings). Above it the import still works, but the original view is unavailable.
+     */
+    val maxOriginalChars: Long = 16_000_000
 ) {
     init {
         require(maxTranscriptBytes in 1..maxCandidateBytes) { "maxTranscriptBytes must be 1..maxCandidateBytes" }

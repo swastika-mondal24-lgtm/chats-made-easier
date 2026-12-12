@@ -4,7 +4,12 @@ import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.model.MaskedMessage
 import io.github.swastikamondal24.chatsmadeeasier.core.model.PrivacyStatus
+import io.github.swastikamondal24.chatsmadeeasier.core.privacy.PrivacySession
+import io.github.swastikamondal24.chatsmadeeasier.core.privacy.ReviewReason
+import io.github.swastikamondal24.chatsmadeeasier.core.privacyverify.AliasSpan
 import io.github.swastikamondal24.chatsmadeeasier.core.privacyverify.PrivacyFinding
+import io.github.swastikamondal24.chatsmadeeasier.core.privacyverify.ScanLimits
+import io.github.swastikamondal24.chatsmadeeasier.core.privacyverify.ScanResult
 
 /**
  * A conversation in which every message passed masking and the residual scan.
@@ -27,7 +32,9 @@ class VerifiedConversation internal constructor(
     /** Keyed digests of every identity, present only when the import had an [AliasContinuation]. */
     val aliasDigests: List<AliasDigest>,
     /** The continuation the import ran with (null for "Analyse once"). Compared by identity, never exposed. */
-    private val continuation: AliasContinuation? = null
+    private val continuation: AliasContinuation? = null,
+    /** Findings the person marked "not sensitive" plus engine flags they confirmed (step 9). Counts only. */
+    val personApproved: Int = 0
 ) {
     /**
      * True if this conversation was imported with exactly [candidate] (the
@@ -72,13 +79,17 @@ class PendingReview internal constructor(
     private val versions: ToolVersions,
     private val findingCounts: List<FindingCount>,
     private val aliasDigests: List<AliasDigest>,
-    private val continuation: AliasContinuation? = null
+    private val continuation: AliasContinuation? = null,
+    /** What the review session needs; built by the import. Null only in tests of the simple path. */
+    private val context: ReviewContext? = null
 ) {
     val flaggedMessages: Int get() = messages.count { it.privacyStatus != PrivacyStatus.MASKED }
 
+    private var review: ReviewSession? = null
+
     /**
-     * The simplest way out: keep only the messages that passed. Fixing a
-     * finding instead (mask the span, scan again) is step 9's review screen.
+     * The simplest way out: keep only the messages that passed. The review
+     * screen ([startReview]) lets the person mask, correct or leave out each one.
      */
     fun excludeFlagged(): VerifiedConversation {
         val kept = messages.filter { it.privacyStatus == PrivacyStatus.MASKED }
@@ -94,9 +105,31 @@ class PendingReview internal constructor(
         )
     }
 
+    /** The review session for this import (one per import; later calls return the same session). */
+    @Synchronized
+    fun startReview(): ReviewSession {
+        review?.let { return it }
+        val c = checkNotNull(context) { "this PendingReview was not built by an import" }
+        return ReviewSession(
+            chatId, messages, c.spans, c.results, c.engineReasons, c.session, c.senders, c.scanLimits,
+            transcriptSha256, versions, continuation, c.display
+        ).also { review = it }
+    }
+
     override fun toString(): String =
         "PendingReview(chatId=$chatId, messages=${messages.size}, flagged=$flaggedMessages)"
 }
+
+/** Everything a [ReviewSession] needs from the import, kept inside this module. */
+internal class ReviewContext(
+    val session: PrivacySession,
+    val senders: Set<String>,
+    val scanLimits: ScanLimits,
+    val spans: Map<Long, List<AliasSpan>>,
+    val results: Map<Long, ScanResult>,
+    val engineReasons: Map<Long, Set<ReviewReason>>,
+    val display: LocalDisplay
+)
 
 /**
  * Marks APIs that return real names and values behind aliases. Calling one

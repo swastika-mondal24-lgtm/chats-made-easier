@@ -11,8 +11,13 @@ import java.time.LocalDateTime
  */
 sealed interface ImportResult {
     /** Every message passed masking and the residual scan. */
-    class Ready(val conversation: VerifiedConversation, val summary: ImportSummary, val identities: IdentityVault) :
-        ImportResult {
+    class Ready(
+        val conversation: VerifiedConversation,
+        val summary: ImportSummary,
+        val identities: IdentityVault,
+        /** Display-only: originals and alias values for the screen (step 9). Never input to analysis. */
+        val display: LocalDisplay = LocalDisplay.EMPTY
+    ) : ImportResult {
         override fun toString(): String = "Ready($summary)"
     }
 
@@ -21,8 +26,13 @@ sealed interface ImportResult {
      * here may reach a model until [PendingReview.excludeFlagged] (or, in step
      * 9, fixing each finding) produces a [VerifiedConversation].
      */
-    class ReviewRequired(val pending: PendingReview, val summary: ImportSummary, val identities: IdentityVault) :
-        ImportResult {
+    class ReviewRequired(
+        val pending: PendingReview,
+        val summary: ImportSummary,
+        val identities: IdentityVault,
+        /** Display-only, shared with [PendingReview.startReview]'s session. */
+        val display: LocalDisplay = LocalDisplay.EMPTY
+    ) : ImportResult {
         override fun toString(): String = "ReviewRequired($summary)"
     }
 

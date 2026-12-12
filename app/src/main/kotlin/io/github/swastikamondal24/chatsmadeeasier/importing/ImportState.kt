@@ -1,0 +1,131 @@
+package io.github.swastikamondal24.chatsmadeeasier.importing
+
+import androidx.compose.runtime.Immutable
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportError
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportStage
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSummary
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.LocalDisplay
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewDecisions
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewItem
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.TranscriptCandidate
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.UnsupportedImport
+import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
+import io.github.swastikamondal24.chatsmadeeasier.core.model.MaskedMessage
+import io.github.swastikamondal24.chatsmadeeasier.core.parser.DateOrderPreview
+
+/*
+ * Everything the screens draw comes from one immutable AppState, published by
+ * ImportViewModel through a StateFlow (an observable value: the screen redraws
+ * when it changes, like a Python property with change listeners).
+ *
+ * None of this is put into a Bundle, SavedStateHandle or rememberSaveable: it
+ * holds chat text and real names, and must vanish with the process.
+ */
+
+/** Which screen is showing. A small sealed type instead of a navigation library: the flow is a short wizard. */
+sealed interface Screen {
+    data object Home : Screen
+
+    data class Importing(val stage: ImportStage?, val count: Int, val cancelling: Boolean) : Screen
+
+    data class AskDateOrder(val preview: DateOrderPreview) : Screen
+
+    data class AskTranscript(val candidates: List<TranscriptCandidate>) : Screen
+
+    data class Problem(val problem: ProblemKind) : Screen
+
+    /** Import quality and privacy counts, first thing after an import. */
+    data object Report : Screen
+
+    data object Review : Screen
+
+    data object Conversation : Screen
+
+    data object Dictionary : Screen
+
+    data object Insights : Screen
+}
+
+/** Why the problem screen is showing. Each has its own words and actions. */
+sealed interface ProblemKind {
+    data class Unsupported(val reason: UnsupportedImport) : ProblemKind
+
+    data class Failed(val error: ImportError) : ProblemKind
+
+    data class Share(val refusal: ShareRefusal) : ProblemKind
+
+    /** The app was in the background longer than the session timeout; the chat was discarded. */
+    data object Expired : ProblemKind
+
+    /** Android closed the app while a chat was open; nothing was kept. */
+    data object Restarted : ProblemKind
+}
+
+/** How the conversation is shown. Display only: never changes what analysis may read. */
+enum class ViewMode { ORIGINAL, MASKED, COMPARE }
+
+/** Display-only choices, kept in memory for this session. */
+@Immutable
+data class ViewPrefs(
+    val mode: ViewMode = ViewMode.ORIGINAL,
+    /** Show names and contact details in place of their aliases in the masked view. Never secrets. */
+    val revealAll: Boolean = false,
+    /** Aliases the person tapped to reveal (secrets included, one at a time). */
+    val revealed: Set<Alias> = emptySet(),
+    /** Messages whose covered original the person asked to see. */
+    val uncovered: Set<Long> = emptySet(),
+    /** Alias whose detail card is open. */
+    val inspecting: Alias? = null,
+    val dictionaryQuery: String = ""
+)
+
+/** The current review, as the screen needs it. */
+@Immutable
+class ReviewState(
+    val revision: Int,
+    val items: List<ReviewItem>,
+    val remaining: Int,
+    val decisions: ReviewDecisions,
+    val canUndo: Boolean
+)
+
+/** One import session in memory. */
+@Immutable
+class SessionState(
+    val summary: ImportSummary,
+    val display: LocalDisplay,
+    /** Current masked messages (after the person's masks), in chat order, excluded ones included. */
+    val messages: List<MaskedMessage>,
+    val excluded: Set<Long>,
+    /** Null when every message passed at import. */
+    val review: ReviewState?,
+    /** True once the whole conversation passed the final check. */
+    val verified: Boolean,
+    /** Counts the person decided, for the import report. */
+    val decisions: ReviewDecisions?
+)
+
+/** A short message shown once, at the bottom of the screen. */
+enum class Notice {
+    CANCELLED,
+    STILL_NEEDS_REVIEW,
+    CHANGED_REFRESHED,
+    CANNOT_MASK,
+    NOT_ALLOWED,
+    UNDONE,
+    CHECKS_COMPLETED
+}
+
+@Immutable
+data class AppState(
+    val screen: Screen = Screen.Home,
+    val session: SessionState? = null,
+    val view: ViewPrefs = ViewPrefs(),
+    /** A second chat was shared while one is open: ask before discarding. */
+    val confirmReplace: Boolean = false,
+    /** A review action or the final check is running. */
+    val busy: Boolean = false,
+    val notice: Notice? = null,
+    /** Number for the notice (for example how many messages still need review). */
+    val noticeCount: Int = 0
+)
