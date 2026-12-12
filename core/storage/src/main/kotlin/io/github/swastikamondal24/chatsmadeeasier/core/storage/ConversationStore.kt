@@ -240,32 +240,20 @@ class ConversationStore(private val storage: SavedChatStorage) {
     suspend fun messages(chatId: ChatId, fromSequence: Long = 0, limit: Int = MAX_PAGE): Outcome<List<StoredMessage>> =
         guarded { db ->
             val rows = db.conversationDao().page(chatId.value, fromSequence, limit.coerceIn(1, MAX_PAGE))
-            Outcome.Ok(rows.map { it.toStored() })
+            Outcome.Ok(
+                rows.map {
+                    StoredMessage(
+                        MessageId(it.id),
+                        it.sequence,
+                        LocalDateTime.parse(it.localTime),
+                        TimestampPrecision.valueOf(it.precision),
+                        it.senderAlias?.let(::Alias),
+                        MessageKind.valueOf(it.kind),
+                        it.maskedText
+                    )
+                }
+            )
         }
-
-    /**
-     * Step 11: messages of one chat whose masked text contains [text]
-     * (case-insensitive for English letters), newest first, at most [limit].
-     * `%`, `_` and `\` in [text] are matched literally. Blank text finds nothing.
-     */
-    suspend fun search(chatId: ChatId, text: String, limit: Int = MAX_SEARCH): Outcome<List<StoredMessage>> =
-        guarded { db ->
-            val needle = text.trim()
-            if (needle.isEmpty()) return@guarded Outcome.Ok(emptyList())
-            val escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            val rows = db.conversationDao().search(chatId.value, "%$escaped%", limit.coerceIn(1, MAX_SEARCH))
-            Outcome.Ok(rows.map { it.toStored() })
-        }
-
-    private fun MessageRow.toStored() = StoredMessage(
-        MessageId(id),
-        sequence,
-        LocalDateTime.parse(localTime),
-        TimestampPrecision.valueOf(precision),
-        senderAlias?.let(::Alias),
-        MessageKind.valueOf(kind),
-        maskedText
-    )
 
     // ---------------------------------------------------------------------
 
@@ -490,7 +478,6 @@ class ConversationStore(private val storage: SavedChatStorage) {
 
     private companion object {
         const val MAX_PAGE = 500
-        const val MAX_SEARCH = 200
         const val MAX_NAME_CHARS = 200
         const val CHUNK = 1_000
 

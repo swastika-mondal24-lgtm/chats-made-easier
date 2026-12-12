@@ -34,6 +34,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ConversationScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DateOrderScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DestinationScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DictionaryScreen
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.FindActions
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.HomeScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.InsightsScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ProblemScreen
@@ -43,6 +44,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ReviewScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SaveScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SavedChatScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SearchActions
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SearchScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.StatisticsScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.TranscriptScreen
 
@@ -142,18 +144,39 @@ fun AppRoot(vm: ImportViewModel) {
                         onBack = { vm.back() },
                         onStatistics = vm::openStatistics,
                         search = SearchActions(
-                            onOpen = vm::openSavedSearch,
-                            onClose = vm::closeSavedSearch,
-                            onQuery = vm::setSavedSearchQuery,
-                            onRun = vm::runSavedSearch,
-                            onOpenResult = vm::openSearchResult,
+                            onOpen = { vm.openSearch() },
                             onFromStart = vm::savedFromStart,
                             onFocusShown = vm::focusShown
                         )
                     )
                 }
 
-                Screen.Statistics -> state.stats?.let { StatisticsScreen(it, onBack = { vm.back() }) }
+                Screen.Statistics -> state.stats?.let {
+                    StatisticsScreen(
+                        it,
+                        onBack = { vm.back() },
+                        onPeriod = vm::setStatsPeriod,
+                        onMe = vm::setMe,
+                        onFind = vm::openSearch
+                    )
+                }
+
+                Screen.Search -> state.find?.let {
+                    SearchScreen(
+                        it,
+                        state.view,
+                        FindActions(
+                            onQuery = vm::setFindQuery,
+                            onRun = vm::runFind,
+                            onFilter = vm::setFindFilter,
+                            onSender = vm::setFindSender,
+                            onPeriod = vm::setFindPeriod,
+                            onMe = vm::setMe,
+                            onOpenResult = vm::openFindResult,
+                            onBack = { vm.back() }
+                        )
+                    )
+                }
 
                 is Screen.Importing -> ProgressScreen(screen, vm::cancelImport)
 
@@ -199,7 +222,10 @@ fun AppRoot(vm: ImportViewModel) {
                         onDictionary = { vm.open(Screen.Dictionary) },
                         onBack = { if (vm.backWouldCloseChat()) confirmClose = true else vm.back() },
                         onSave = if (state.destination.saves) vm::openSave else null,
-                        onStatistics = vm::openStatistics
+                        onStatistics = vm::openStatistics,
+                        onSearch = { vm.openSearch() },
+                        focus = state.conversationFocus,
+                        onFocusShown = vm::conversationFocusShown
                     )
                 }
 

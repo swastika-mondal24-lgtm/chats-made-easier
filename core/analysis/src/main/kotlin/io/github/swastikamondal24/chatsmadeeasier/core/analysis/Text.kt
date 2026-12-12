@@ -35,6 +35,10 @@ internal object Text {
         }
     }
 
+    /** Every tag in the text, as written (for example `PERSON_2`). */
+    fun tags(text: String): List<String> =
+        if (!text.contains('_')) emptyList() else TAG.findAll(text).map { it.value }.toList()
+
     fun wordCount(text: String): Int = text.split(' ', '\n', '\t').count { it.isNotBlank() }
 
     fun words(text: String, onWord: (String) -> Unit) {

@@ -1,9 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
-import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisInput
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
-import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
-import io.github.swastikamondal24.chatsmadeeasier.core.analysis.VerifiedWhenSaved
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
@@ -19,11 +16,9 @@ import io.github.swastikamondal24.chatsmadeeasier.core.storage.SavedChatStorage
 import io.github.swastikamondal24.chatsmadeeasier.core.storage.StorageOpenResult
 import io.github.swastikamondal24.chatsmadeeasier.core.storage.StorageProblem
 import io.github.swastikamondal24.chatsmadeeasier.core.storage.StoreError
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
 
 /**
  * [ChatShelf] over the encrypted storage from step 8. The only app file that
@@ -119,36 +114,20 @@ class StoreShelf(private val storage: SavedChatStorage) : ChatShelf {
     override suspend fun memberNames(chatId: ChatId): Map<Alias, String> =
         (store.memberNames(chatId) as? Outcome.Ok)?.value.orEmpty()
 
-    override suspend fun search(chatId: ChatId, text: String): List<SavedMessage>? =
-        when (val r = store.search(chatId, text)) {
-            is Outcome.Error -> null
-
-            is Outcome.Ok -> r.value.map {
-                SavedMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText)
-            }
-        }
-
-    /**
-     * Reads the whole chat a page at a time and computes its statistics off the
-     * main thread. The opt-in states that these stored messages were a
-     * VerifiedConversation when saved; a chat that needs re-checking is refused.
-     */
-    @OptIn(VerifiedWhenSaved::class)
-    override suspend fun statistics(chatId: ChatId, needsCheck: Boolean): StatsResult {
-        if (needsCheck) return StatsResult.NeedsCheck
+    /** Reads the whole chat a page at a time (for statistics and search, step 11). */
+    override suspend fun allMessages(chatId: ChatId): List<AnalysisMessage>? {
         val all = ArrayList<AnalysisMessage>()
         var from = 0L
         while (true) {
             val page = when (val r = store.messages(chatId, from, ConversationStore.MAX_PAGE)) {
-                is Outcome.Error -> return StatsResult.Failed
+                is Outcome.Error -> return null
                 is Outcome.Ok -> r.value
             }
             page.mapTo(all) { AnalysisMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText) }
             if (page.size < ConversationStore.MAX_PAGE) break
             from = page.last().sequence + 1
         }
-        val input = AnalysisInput.ofSaved(all, needsReverification = false) ?: return StatsResult.NeedsCheck
-        return StatsResult.Ready(withContext(Dispatchers.Default) { ChatStats.of(input) })
+        return all
     }
 
     override suspend fun delete(chatId: ChatId): Boolean = (store.delete(chatId) as? Outcome.Ok)?.value == true

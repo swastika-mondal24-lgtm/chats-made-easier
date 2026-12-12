@@ -1,12 +1,14 @@
 package io.github.swastikamondal24.chatsmadeeasier.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -30,12 +33,16 @@ import androidx.compose.ui.unit.dp
 import io.github.swastikamondal24.chatsmadeeasier.R
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Counted
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindFilter
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Found
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.MemberStats
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.importing.StatsView
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppCard
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.Muted
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.OnDeviceBadge
+import io.github.swastikamondal24.chatsmadeeasier.ui.components.QuietButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.ScreenTitle
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SectionLabel
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.StatRow
@@ -55,7 +62,14 @@ import java.util.Locale
  * Charts are drawn with Compose's Canvas (no chart library, ADR 0017).
  */
 @Composable
-fun StatisticsScreen(view: StatsView, onBack: () -> Unit) {
+fun StatisticsScreen(
+    view: StatsView,
+    onBack: () -> Unit,
+    onPeriod: (Period) -> Unit = {},
+    onMe: (Alias?) -> Unit = {},
+    /** Opens search with a filter: every "found" row leads to the messages behind it. */
+    onFind: (FindFilter) -> Unit = {}
+) {
     Column(Modifier.fillMaxSize()) {
         TopBar(kicker = stringResource(R.string.stats_kicker), onBack = onBack) { OnDeviceBadge() }
         Column(
@@ -68,14 +82,62 @@ fun StatisticsScreen(view: StatsView, onBack: () -> Unit) {
         ) {
             ScreenTitle(view.title.ifBlank { stringResource(R.string.stats_title) })
             Muted(stringResource(R.string.stats_exact_note))
+            QuietButton(
+                stringResource(R.string.search_open),
+                { onFind(FindFilter.ALL) },
+                Modifier.testTag("stats_search")
+            )
+            if (!view.needsCheck) {
+                ChipRow(Period.entries, view.period, { periodLabel(it) }, onPeriod, "period_")
+                Muted(stringResource(R.string.period_note))
+            }
             val stats = view.stats
+            val found = view.found
+            val name: (Alias) -> String = { view.names[it] ?: it.value }
             when {
                 view.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+
                 view.needsCheck -> Muted(stringResource(R.string.stats_needs_check))
-                stats == null -> Muted(stringResource(R.string.stats_failed))
-                else -> StatsBody(stats, view.names)
+
+                stats == null || found == null -> Muted(stringResource(R.string.stats_failed))
+
+                else -> {
+                    FoundCard(found, onFind)
+                    if (view.members.size > 1) AppCard { MePicker(view.members, view.me, name, onMe) }
+                    StatsBody(stats, view.names)
+                }
             }
             Row(Modifier.height(Spacing.l)) {}
+        }
+    }
+}
+
+/**
+ * What the period holds that a person may need to act on. Candidates only
+ * (ADR 0017): each row opens the messages so the person reads them in context.
+ */
+@Composable
+private fun FoundCard(found: Found, onFind: (FindFilter) -> Unit) {
+    AppCard {
+        SectionLabel(stringResource(R.string.found_title))
+        Muted(stringResource(R.string.found_note))
+        val rows = listOfNotNull(
+            found.mentions?.let { FindFilter.MENTIONS to it },
+            FindFilter.DATES to found.dates,
+            FindFilter.MONEY to found.money,
+            FindFilter.QUESTIONS to found.questions,
+            FindFilter.LINKS to found.links,
+            FindFilter.MEDIA to found.media
+        )
+        for ((filter, count) in rows) {
+            StatRow(
+                filterLabel(filter),
+                "%,d \u203A".format(count),
+                Modifier
+                    .clickable(enabled = count > 0, role = Role.Button) { onFind(filter) }
+                    .heightIn(min = 48.dp)
+                    .testTag("found_" + filter.name.lowercase())
+            )
         }
     }
 }

@@ -3,7 +3,13 @@ package io.github.swastikamondal24.chatsmadeeasier.importing
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisInput
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatFinder
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindFilter
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindQuery
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.VerifiedWhenSaved
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ActionResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.FinishResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
@@ -80,8 +86,13 @@ class ImportViewModel(
     private var prepared: PreparedSave? = null
     private var shelfJob: Job? = null
     private var savedJob: Job? = null
-    private var searchJob: Job? = null
+    private var findJob: Job? = null
     private var statsJob: Job? = null
+
+    // Step 11: the open chat's masked messages for search and statistics, and
+    // who the person said they are. Memory only; dropped with the chat.
+    private var chatMessages: List<AnalysisMessage>? = null
+    private var me: Alias? = null
 
     init {
         if (shelf.available) loadShelf()
@@ -451,6 +462,7 @@ class ImportViewModel(
     fun openSavedChat(chatId: ChatId, fallbackTitle: String = "") {
         val summary = (_state.value.shelf as? ShelfView.Ready)?.chats?.firstOrNull { it.chatId == chatId }
         savedJob?.cancel()
+        forgetChatTools()
         _state.update {
             it.copy(
                 saved = SavedChatView(
@@ -496,52 +508,180 @@ class ImportViewModel(
 
     // ---- search and statistics (step 11) ---------------------------------------
 
-    fun openSavedSearch() = _state.update { s ->
-        s.copy(saved = s.saved?.copy(search = s.saved.search ?: SearchView()))
+    /**
+     * Masked messages of what is open (the saved chat, else the checked
+     * temporary chat), read once and kept only while that chat is open.
+     * Null when nothing checked is open or storage failed.
+     */
+    private suspend fun openMessages(): List<AnalysisMessage>? {
+        chatMessages?.let { return it }
+        val saved = _state.value.saved
+        val conversation = verified
+        val id = sessionId
+        val loaded = when {
+            saved != null -> shelf.allMessages(saved.chatId)
+            conversation != null -> withContext(work) { AnalysisInput.of(conversation).messages }
+            else -> null
+        }
+        // Only keep it if the same chat is still open.
+        if (id == sessionId && _state.value.saved?.chatId == saved?.chatId) chatMessages = loaded
+        return loaded
     }
 
-    fun closeSavedSearch() {
-        searchJob?.cancel()
-        _state.update { s -> s.copy(saved = s.saved?.copy(search = null)) }
-    }
-
-    fun setSavedSearchQuery(query: String) = _state.update { s ->
-        s.copy(saved = s.saved?.copy(search = s.saved.search?.copy(query = query.take(MAX_QUERY))))
+    /** Names for what is open, or null when no checked chat is open. */
+    private fun openNames(s: AppState): Map<Alias, String>? = when {
+        s.saved != null -> s.saved.names
+        verified != null && s.session != null -> memberNames(s.session)
+        else -> null
     }
 
     /**
-     * Searches the open saved chat's masked text. A member's saved name finds
-     * their tag too (the text holds PERSON_2, not "Ravi"), so typing a name works.
+     * Statistics of what is open: a saved chat or the temporary chat once its
+     * checks are complete. Never of a chat that still needs review (there is no
+     * VerifiedConversation yet) or a saved chat marked "Check again".
      */
-    fun runSavedSearch() {
-        val v = _state.value.saved ?: return
-        val query = v.search?.query?.trim().orEmpty()
-        if (query.isEmpty()) return
-        searchJob?.cancel()
-        _state.update { s ->
-            s.copy(saved = s.saved?.copy(search = s.saved.search?.copy(loading = true, failed = false)))
+    fun openStatistics() {
+        val s = _state.value
+        val names = openNames(s) ?: return
+        _state.update { it.copy(stats = StatsView(s.saved?.title.orEmpty(), names, me = me)) }
+        show(Screen.Statistics, clearStack = false)
+        refreshStats()
+    }
+
+    /** All, last 30 days, 7 days or 24 hours, counted back from the last message. */
+    fun setStatsPeriod(period: Period) {
+        _state.update { it.copy(stats = it.stats?.copy(period = period, loading = true)) }
+        refreshStats()
+    }
+
+    /** "Which one is you?": enables "mentions of you". Kept in memory while the chat is open; null forgets it. */
+    fun setMe(alias: Alias?) {
+        me = alias
+        _state.update {
+            it.copy(stats = it.stats?.copy(me = alias, loading = true), find = it.find?.copy(me = alias))
         }
-        searchJob = viewModelScope.launch {
-            val needles =
-                listOf(query) + v.names.filterValues { it.contains(query, ignoreCase = true) }.keys.map { it.value }
-            var failed = false
-            val found = needles.flatMap { needle ->
-                shelf.search(v.chatId, needle)
-                    ?: emptyList<SavedMessage>().also { failed = true }
+        refreshStats()
+        if (_state.value.find?.filter == FindFilter.MENTIONS) runFind()
+    }
+
+    @OptIn(VerifiedWhenSaved::class)
+    private fun refreshStats() {
+        val view = _state.value.stats ?: return
+        val saved = _state.value.saved
+        val conversation = verified
+        val id = sessionId
+        statsJob?.cancel()
+        statsJob = viewModelScope.launch {
+            val messages = openMessages()
+            // The two doors of ADR 0017: a VerifiedConversation, or saved messages not marked "Check again".
+            val input = when {
+                messages == null -> null
+                saved != null -> AnalysisInput.ofSaved(messages, needsReverification = saved.needsCheck)
+                conversation != null -> AnalysisInput.of(conversation)
+                else -> null
             }
-                .distinctBy { it.sequence }
-                .sortedByDescending { it.sequence }
-                .take(MAX_RESULTS)
-            _state.update { s ->
-                val cur = s.saved?.takeIf { it.chatId == v.chatId } ?: return@update s
-                s.copy(saved = cur.copy(search = cur.search?.copy(results = found, loading = false, failed = failed)))
+            val result = input?.let {
+                withContext(work) {
+                    Triple(
+                        ChatStats.of(it.within(view.period)),
+                        ChatFinder.found(it.messages, view.period, view.me),
+                        it.messages.mapNotNullTo(LinkedHashSet()) { m -> m.senderAlias }.toList()
+                    )
+                }
+            }
+            if (id != sessionId) return@launch
+            _state.update { st ->
+                st.copy(
+                    stats = st.stats?.copy(
+                        loading = false,
+                        stats = result?.first,
+                        found = result?.second,
+                        members = result?.third.orEmpty(),
+                        needsCheck = messages != null && input == null,
+                        failed = messages == null
+                    )
+                )
             }
         }
     }
 
-    /** Opens the chat at a search result, with a few messages of context before it. */
-    fun openSearchResult(sequence: Long) =
-        restartSavedAt((sequence - CONTEXT_BEFORE).coerceAtLeast(0), focus = sequence)
+    /** Opens search; from the statistics screen a "found" row opens it with that filter and period. */
+    fun openSearch(filter: FindFilter = FindFilter.ALL) {
+        val s = _state.value
+        val names = openNames(s) ?: return
+        val period = if (s.screen == Screen.Statistics) s.stats?.period ?: Period.ALL else Period.ALL
+        _state.update { it.copy(find = FindView(names, filter = filter, period = period, me = me)) }
+        show(Screen.Search, clearStack = false)
+        runFind()
+    }
+
+    fun setFindQuery(query: String) = _state.update { it.copy(find = it.find?.copy(query = query.take(MAX_QUERY))) }
+
+    fun setFindFilter(filter: FindFilter) = changeFind { it.copy(filter = filter) }
+
+    fun setFindSender(sender: Alias?) = changeFind { it.copy(sender = sender) }
+
+    fun setFindPeriod(period: Period) = changeFind { it.copy(period = period) }
+
+    private fun changeFind(change: (FindView) -> FindView) {
+        _state.update { it.copy(find = it.find?.let(change)) }
+        runFind()
+    }
+
+    /**
+     * Runs the search on the open chat's masked messages in memory. A member's
+     * name also finds their tag (the text says PERSON_2, not "Ravi").
+     * Search is display, not analysis, so it also works on a saved chat marked
+     * "Check again" (ADR 0017).
+     */
+    fun runFind() {
+        val view = _state.value.find ?: return
+        val id = sessionId
+        findJob?.cancel()
+        if (view.ready) _state.update { it.copy(find = it.find?.copy(loading = true, failed = false)) }
+        findJob = viewModelScope.launch {
+            val messages = openMessages()
+            val found = if (messages != null && view.ready) {
+                withContext(work) {
+                    ChatFinder.find(
+                        messages,
+                        FindQuery(view.query, view.filter, view.sender, view.period, view.me),
+                        view.names
+                    )
+                }
+            } else {
+                null
+            }
+            if (id != sessionId) return@launch
+            _state.update { st ->
+                st.copy(
+                    find = st.find?.copy(
+                        members = messages?.mapNotNullTo(LinkedHashSet()) { it.senderAlias }?.toList().orEmpty(),
+                        results = found?.matches?.map {
+                            SavedMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText)
+                        },
+                        total = found?.total ?: 0,
+                        loading = false,
+                        failed = messages == null
+                    )
+                )
+            }
+        }
+    }
+
+    /** Opens the chat at a search result: a saved chat reloads from just before it, the temporary one scrolls. */
+    fun openFindResult(sequence: Long) {
+        if (_state.value.saved != null) {
+            backTo(Screen.SavedChat)
+            restartSavedAt((sequence - CONTEXT_BEFORE).coerceAtLeast(0), focus = sequence)
+        } else {
+            backTo(Screen.Conversation)
+            _state.update { it.copy(conversationFocus = sequence) }
+        }
+    }
+
+    /** The temporary chat has scrolled to the search result. */
+    fun conversationFocusShown() = _state.update { it.copy(conversationFocus = null) }
 
     /** Back to the first message after opening a search result. */
     fun savedFromStart() = restartSavedAt(0, focus = null)
@@ -549,7 +689,6 @@ class ImportViewModel(
     private fun restartSavedAt(start: Long, focus: Long?) {
         val v = _state.value.saved ?: return
         savedJob?.cancel()
-        searchJob?.cancel()
         _state.update {
             it.copy(
                 saved = v.copy(
@@ -558,8 +697,7 @@ class ImportViewModel(
                     focus = focus,
                     endReached = false,
                     loading = true,
-                    failed = false,
-                    search = null
+                    failed = false
                 )
             )
         }
@@ -569,43 +707,18 @@ class ImportViewModel(
     /** The screen has scrolled to the focused message. */
     fun focusShown() = _state.update { s -> s.copy(saved = s.saved?.copy(focus = null)) }
 
-    /**
-     * Statistics of what is open: a saved chat (read from storage) or the
-     * temporary chat once its checks are complete. Never of a chat that still
-     * needs review: there is no VerifiedConversation yet.
-     */
-    fun openStatistics() {
-        val s = _state.value
-        val savedView = s.saved
-        val conversation = verified
+    /** Pops screens until [target] shows (search result: back to the chat, past statistics). */
+    private fun backTo(target: Screen) {
+        while (backStack.isNotEmpty() && backStack.last() != target) backStack.removeLast()
+        backStack.removeLastOrNull()
+        _state.update { it.copy(screen = target) }
+    }
+
+    private fun forgetChatTools() {
+        findJob?.cancel()
         statsJob?.cancel()
-        if (s.screen == Screen.SavedChat && savedView != null) {
-            _state.update { it.copy(stats = StatsView(savedView.title, savedView.names)) }
-            show(Screen.Statistics, clearStack = false)
-            statsJob = viewModelScope.launch {
-                val r = shelf.statistics(savedView.chatId, savedView.needsCheck)
-                _state.update { st ->
-                    st.copy(
-                        stats = st.stats?.copy(
-                            loading = false,
-                            stats = (r as? StatsResult.Ready)?.stats,
-                            needsCheck = r == StatsResult.NeedsCheck,
-                            failed = r == StatsResult.Failed
-                        )
-                    )
-                }
-            }
-        } else if (conversation != null && s.session != null) {
-            val names = memberNames(s.session)
-            _state.update { it.copy(stats = StatsView("", names)) }
-            show(Screen.Statistics, clearStack = false)
-            val id = sessionId
-            statsJob = viewModelScope.launch {
-                val stats = withContext(work) { ChatStats.of(AnalysisInput.of(conversation)) }
-                if (id != sessionId) return@launch
-                _state.update { st -> st.copy(stats = st.stats?.copy(loading = false, stats = stats)) }
-            }
-        }
+        chatMessages = null
+        me = null
     }
 
     fun deleteSaved(chatId: ChatId) {
@@ -630,11 +743,11 @@ class ImportViewModel(
     private fun closeSaved() {
         savedJob?.cancel()
         savedJob = null
-        searchJob?.cancel()
-        statsJob?.cancel()
-        _state.update { it.copy(saved = null, stats = null, view = ViewPrefs()) }
+        forgetChatTools()
+        _state.update { it.copy(saved = null, stats = null, find = null, view = ViewPrefs()) }
         val screen = _state.value.screen
-        val onSavedScreen = screen == Screen.SavedChat || (screen == Screen.Statistics && _state.value.session == null)
+        val onTool = screen == Screen.Statistics || screen == Screen.Search
+        val onSavedScreen = screen == Screen.SavedChat || (onTool && _state.value.session == null)
         if (onSavedScreen) show(Screen.Home, clearStack = true)
     }
 
@@ -754,8 +867,7 @@ class ImportViewModel(
         prepared = null
         savedJob?.cancel()
         savedJob = null
-        searchJob?.cancel()
-        statsJob?.cancel()
+        forgetChatTools()
         backStack.clear()
         _state.update {
             it.copy(
@@ -765,6 +877,8 @@ class ImportViewModel(
                 save = null,
                 saved = null,
                 stats = null,
+                find = null,
+                conversationFocus = null,
                 destination = Destination.JustLook
             )
         }
@@ -823,7 +937,6 @@ class ImportViewModel(
         private const val PROGRESS_STEP = 500
         private const val MAX_QUERY = 100
         private const val SAVED_PAGE = 500
-        private const val MAX_RESULTS = 200
         private const val CONTEXT_BEFORE = 5L
     }
 }

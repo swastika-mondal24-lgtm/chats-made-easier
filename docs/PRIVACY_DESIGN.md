@@ -231,9 +231,13 @@ Design in [ADR 0017](adr/0017-chat-statistics.md).
 
 - Statistics read only checked, masked messages (`AnalysisInput`); never
   originals, reveals, or a chat that still needs review or re-checking.
-- Computed on the phone, shown on screen, never stored or sent.
-- Search runs inside the encrypted database on masked text; no search index
-  is written. Results are dropped when the chat closes.
+- Search and "found in this chat" read the same masked messages in memory.
+  Links are already `URL_n` tags, so the app cannot tell a form from a
+  meeting link, and does not try.
+- "Which one is you?" is kept in memory only while the chat is open; it is
+  never saved.
+- Nothing is computed off the phone, stored, or sent. No search index is
+  written. Everything is dropped when the chat closes or the app times out.
 - Top words may still be personal (topics, places). They are treated like the
   chat itself: shown only while the chat is open.
 

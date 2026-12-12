@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,8 +123,12 @@ fun ConversationScreen(
     onBack: () -> Unit,
     /** Step 9b: set when this import goes to a saved chat. */
     onSave: (() -> Unit)? = null,
-    /** Step 11: statistics, offered once the checks are complete. */
-    onStatistics: () -> Unit = {}
+    /** Step 11: statistics and search, offered once the checks are complete. */
+    onStatistics: () -> Unit = {},
+    onSearch: () -> Unit = {},
+    /** Step 11: scroll to this message (a search result), then call [onFocusShown]. */
+    focus: Long? = null,
+    onFocusShown: () -> Unit = {}
 ) {
     val rows = remember(session.messages) { rowsOf(session.messages) }
     val count = session.messages.size
@@ -131,6 +137,16 @@ fun ConversationScreen(
     val timeFormat = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     // Without originals, Original and Compare would only repeat the masked text.
     val mode = if (session.display.originalsAvailable) view.mode else ViewMode.MASKED
+
+    val listState = rememberLazyListState()
+    // After a search result: scroll to it. Index = header, the "on this phone"
+    // card in Original view, then the rows (date headers included).
+    LaunchedEffect(focus, rows) {
+        val target = focus ?: return@LaunchedEffect
+        val row = rows.indexOfFirst { it is ListRow.Message && it.message.sequence == target }
+        if (row >= 0) listState.scrollToItem(row + 1 + if (mode == ViewMode.ORIGINAL) 1 else 0)
+        onFocusShown()
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(
@@ -166,6 +182,7 @@ fun ConversationScreen(
             Modifier
                 .weight(1f)
                 .testTag("messages"),
+            state = listState,
             contentPadding = PaddingValues(horizontal = Spacing.screen, vertical = Spacing.m),
             verticalArrangement = Arrangement.spacedBy(Spacing.s)
         ) {
@@ -174,7 +191,14 @@ fun ConversationScreen(
                     ScreenTitle(stringResource(R.string.conversation_title))
                     StatusBanner(session, onReview, onDictionary)
                     if (session.verified) {
-                        QuietButton(stringResource(R.string.open_stats), onStatistics, Modifier.testTag("open_stats"))
+                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            QuietButton(stringResource(R.string.search_open), onSearch, Modifier.testTag("open_search"))
+                            QuietButton(
+                                stringResource(R.string.open_stats),
+                                onStatistics,
+                                Modifier.testTag("open_stats")
+                            )
+                        }
                     }
                     if (!session.display.originalsAvailable) Muted(stringResource(R.string.original_unavailable))
                     if (mode != ViewMode.ORIGINAL) Muted(stringResource(R.string.masked_note))

@@ -45,6 +45,12 @@ annotation class VerifiedWhenSaved
 class AnalysisInput private constructor(val messages: List<AnalysisMessage>) {
     override fun toString(): String = "AnalysisInput(${messages.size} messages)"
 
+    /** The same checked messages, limited to [period] (counted back from the last message). */
+    fun within(period: Period): AnalysisInput {
+        val since = period.since(messages.lastOrNull()?.dateTime) ?: return this
+        return AnalysisInput(messages.filter { it.dateTime >= since })
+    }
+
     companion object {
         fun of(conversation: VerifiedConversation): AnalysisInput = AnalysisInput(
             conversation.messages.map {
