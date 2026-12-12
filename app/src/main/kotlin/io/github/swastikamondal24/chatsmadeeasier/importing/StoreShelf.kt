@@ -119,12 +119,14 @@ class StoreShelf(private val storage: SavedChatStorage) : ChatShelf {
         val all = ArrayList<AnalysisMessage>()
         var from = 0L
         while (true) {
-            val page = when (val r = store.messages(chatId, from, ConversationStore.MAX_PAGE)) {
+            // The store caps each page itself; stop at the first empty page, so
+            // this does not depend on that cap (one extra, empty query).
+            val page = when (val r = store.messages(chatId, from)) {
                 is Outcome.Error -> return null
                 is Outcome.Ok -> r.value
             }
+            if (page.isEmpty()) break
             page.mapTo(all) { AnalysisMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText) }
-            if (page.size < ConversationStore.MAX_PAGE) break
             from = page.last().sequence + 1
         }
         return all
