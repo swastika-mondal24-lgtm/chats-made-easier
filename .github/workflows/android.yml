@@ -77,8 +77,20 @@ jobs:
 
       - name: Build, unit tests, Android Lint and ktlint
         run: |
+          # `help` above does not resolve every configuration (test and lint
+          # classpaths are resolved only when the build needs them), so a new
+          # dependency can still meet a rate limit here. Retry only on HTTP 429;
+          # Gradle keeps what it already downloaded and built.
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          ./gradlew --no-daemon --stacktrace build
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace build 2>&1 | tee build.log; test "${PIPESTATUS[0]}" -eq 0; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -q "status code 429" build.log; then
+              echo "Rate limited by a repository (attempt $attempt); waiting 90 s"
+              sleep 90
+              continue
+            fi
+            exit 1
+          done
 
       - name: Check that the app requests no permissions
         run: |
