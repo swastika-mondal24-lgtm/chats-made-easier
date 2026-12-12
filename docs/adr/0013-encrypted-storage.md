@@ -61,6 +61,14 @@ Option 4.
   stable across re-imports with keyed digests (HMAC with a per-chat secret)
   instead of the names themselves.
 
+### Evidence on the reference device
+
+Galaxy S24+ (SM-S926B), Android 14, 12 December 2026: all step 8a device
+tests passed; the wrapping key was created in **StrongBox**
+(`key backing=STRONGBOX`, `new KEK backing=STRONGBOX`) and the database
+reported SQLCipher `4.21.0 community`. CI covers API 29 and API 35 with
+16 KB pages on emulators, which do not have StrongBox.
+
 ### Step 8b: the conversation store
 
 - **Only verified chats.** `ConversationStore.save` takes a

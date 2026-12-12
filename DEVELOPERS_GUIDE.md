@@ -1113,6 +1113,12 @@ Expected: 10 tests pass. The log line `key backing=…` should read
 `TRUSTED_ENVIRONMENT`). Report that line back; it is the device evidence the
 review asked for.
 
+Recorded on the reference device (12 December 2026, `main` after step 8a):
+Galaxy S24+ (SM-S926B), Android 14 (API 34). `connectedDebugAndroidTest`
+BUILD SUCCESSFUL; logcat `key backing=STRONGBOX, cipher=4.21.0 community`
+and `new KEK backing=STRONGBOX`. So on the S24+ the wrapping key lives in
+StrongBox (the dedicated secure chip), and SQLCipher 4.21.0 is the cipher in use.
+
 Edge cases covered: wrong key; envelope deleted, truncated or repointed; KEK
 missing, invalidated or software-only; key store outage; disk full while
 writing the envelope; crash in the middle of creation or reset; eight threads
