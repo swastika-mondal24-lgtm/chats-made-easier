@@ -1,6 +1,8 @@
 # Builds the app and runs every automated check on each pull request and on
 # pushes to main: dependency pinning, wrapper integrity, compilation (debug and
-# release), unit tests, Android Lint, ktlint, and the no-permissions rule.
+# release), unit tests, Android Lint, ktlint, the no-permissions rule, the
+# committed database schema, 16 KB page alignment of native libraries, and
+# (job `device-tests`) the encrypted-storage tests on Android emulators.
 name: android
 
 on:
@@ -40,6 +42,18 @@ jobs:
           expected=$(curl -fsSL "https://services.gradle.org/distributions/gradle-${version}-wrapper.jar.sha256")
           echo "${expected}  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
 
+      - name: Resolve plugins and dependencies (verbose network log on failure)
+        run: |
+          # Runs first, at --info level, so that if a download fails the log
+          # shows which repository answered what. Results are cached in
+          # ~/.gradle for the following steps.
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          if ! ./gradlew --no-daemon --info help > resolve.log 2>&1; then
+            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD " resolve.log | tail -200
+            tail -60 resolve.log
+            exit 1
+          fi
+
       - name: Build, unit tests, Android Lint and ktlint
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
@@ -50,3 +64,122 @@ jobs:
           tools/ci/check_permissions.sh "$APP_ID" \
             app/build/outputs/apk/debug/app-debug.apk \
             app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Check that the committed database schema matches the code
+        run: |
+          # Room writes the table layout to core/storage/schemas during the build.
+          # A difference means the schema changed without the JSON being committed
+          # (and, after release, without a migration). ADR 0013.
+          if [ -z "$(git ls-files core/storage/schemas)" ]; then
+            echo "::error::core/storage/schemas is not committed"; exit 1
+          fi
+          if [ -n "$(git status --porcelain core/storage/schemas)" ]; then
+            git status --porcelain core/storage/schemas
+            git diff core/storage/schemas
+            echo "::error::Database schema changed: commit core/storage/schemas"; exit 1
+          fi
+
+      - name: Print the generated database schema
+        if: always()
+        run: find core/storage/schemas -name "*.json" -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
+
+      - name: Upload the generated database schema
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: room-schema
+          path: core/storage/schemas
+          if-no-files-found: ignore
+
+      - name: Check native libraries for 16 KB page support
+        run: |
+          # ELF segment alignment of every 64-bit .so (tools/ci/check_16kb.py), then
+          # zip alignment of uncompressed libraries. Both are needed on 16 KB devices.
+          apks="app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk"
+          python3 tools/ci/check_16kb.py $apks
+          bt="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          for apk in $apks; do "$bt/zipalign" -c -P 16 4 "$apk"; done
+
+  device-tests:
+    # The production encryption path (SQLCipher native library, Android Keystore,
+    # Room 3, files on disk) cannot run on the JVM, so it runs on emulators:
+    # API 29 (the app's minimum) and API 35 with 16 KB memory pages.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 29
+            target: default
+          - api-level: 35
+            target: google_apis_ps16k
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify the Gradle wrapper jar against Gradle's published checksum
+        run: |
+          version=$(sed -nE 's#.*gradle-([0-9.]+)-bin\.zip#\1#p' gradle/wrapper/gradle-wrapper.properties)
+          expected=$(curl -fsSL "https://services.gradle.org/distributions/gradle-${version}-wrapper.jar.sha256")
+          echo "${expected}  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check
+
+      - name: Enable KVM so the emulator runs with hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Resolve plugins and dependencies (verbose network log on failure)
+        run: |
+          # Runs first, at --info level, so that if a download fails the log
+          # shows which repository answered what. Results are cached in
+          # ~/.gradle for the following steps.
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          if ! ./gradlew --no-daemon --info help > resolve.log 2>&1; then
+            grep -iE "could not|status code|timed out|refused|reset|resolve|GET |HEAD " resolve.log | tail -200
+            tail -60 resolve.log
+            exit 1
+          fi
+
+      - name: Build the test APKs before the emulator starts
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon :core:storage:assembleDebugAndroidTest
+
+      - name: Encrypted-storage tests on API ${{ matrix.api-level }} (${{ matrix.target }})
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb shell getconf PAGE_SIZE
+            JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon :core:storage:connectedDebugAndroidTest || (adb logcat -d -s SQLiteConnection SQLiteDatabase SQLiteLog EncryptedStorageTest TestRunner | tail -150; exit 1)
+
+      - name: Print failed device tests
+        if: always()
+        run: |
+          # JUnit XML results, failures only, so they are readable in the log.
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for path in glob.glob("core/storage/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+              root = ET.parse(path).getroot()
+              print(f"{path}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')}")
+              for case in root.iter("testcase"):
+                  for bad in list(case.findall("failure")) + list(case.findall("error")):
+                      print(f"--- FAILED {case.get('classname')}.{case.get('name')}")
+                      print((bad.text or bad.get("message") or "")[:3000])
+          PY
+
+      - name: Keep the test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-test-report-api${{ matrix.api-level }}
+          path: core/storage/build/reports/androidTests
+          if-no-files-found: ignore

@@ -40,18 +40,40 @@ document disagree, that is a bug in one of them.
 
 ## Encryption and key management
 
-- **Database:** SQLCipher (AES-256) under Room. A random 256-bit database key
-  is generated on first launch.
-- **Key wrapping:** that key is stored only in encrypted form, wrapped by an
-  AES key that lives inside Android Keystore. Keystore keys cannot be exported
-  from the device; on phones with StrongBox (a separate security chip) the key
-  lives there.
-- **App lock (optional):** the Keystore key can require biometric or PIN
-  authentication before use.
-- **Delete everything:** deletes the database files and destroys the Keystore
-  key. Without the key, any bytes left on flash storage cannot be decrypted.
-  The app does not claim secure erasure of flash memory, because Android does
-  not offer it.
+Implemented in step 8a (ADR 0013).
+
+- **Database:** SQLCipher 4 (AES-256) under Room 3, in
+  `noBackupFilesDir/saved-chats`. Storage is created only when the person
+  first saves a chat; "Analyse once" never creates it.
+- **Key wrapping:** a random 256-bit database key, stored only wrapped by an
+  AES-256-GCM key inside Android Keystore (StrongBox when the phone has it,
+  else the TEE). Where the key lives is read from the platform at run time;
+  software-only keys are refused. The wrapped key file binds the database id
+  and Keystore alias as authenticated data.
+- **Failure:** a missing, invalidated or altered key, or an unreadable
+  database, shows a "saved data unavailable" state. Files are kept; nothing
+  is reset unless the person asks.
+- **App lock (later step):** until an authentication-bound key exists, saved
+  data is encrypted at rest but readable whenever the phone is unlocked and
+  the app is open. The app will not show a fingerprint badge before then.
+- **Delete everything:** destroys the Keystore keys first, then the wrapped
+  key, database and sidecar files; crash-safe (finishes on next start if
+  interrupted). Without the key, any bytes left on flash storage cannot be
+  decrypted. The app does not claim secure erasure of flash memory, and this
+  does not touch the person's WhatsApp chats or export files.
+
+## Storage contents (step 8)
+
+| Stored | Not stored |
+| --- | --- |
+| Masked text of messages that passed the residual scan | Raw text, raw names, numbers, the tag map |
+| Aliases (PERSON_1), and keyed digests of real identities (HMAC with a per-chat secret) so a re-import keeps the same aliases | The real values behind those digests |
+| Counts of residual findings by category and severity | The matched text or its position |
+| Tool versions (parser, engine, scanner) | Anything from an "Analyse once" chat |
+
+Words for the app to use: "encrypted local storage for conversations that
+passed our privacy checks". Not "anonymous", and not "unreadable in every
+loss scenario".
 
 ## Android backups
 
@@ -78,8 +100,8 @@ domain. A restored phone therefore starts with no chats, by design.
 | Action | Effect |
 | --- | --- |
 | Cancel or fail an import | Nothing is committed; app-controlled temporary data is cleared |
-| Delete a chat | Its messages, tag map, report and AI results are deleted in one transaction, then the database is vacuumed |
-| Delete everything | All app data and the Keystore key are destroyed |
+| Delete a chat | Its rows in every table are deleted in one statement (foreign keys cascade), with `secure_delete` on. Best effort: not cryptographic erasure, because one key protects the whole database |
+| Delete everything | Keystore keys destroyed first, then the wrapped key and all database files; resumes after a crash |
 | App start after a crash | Leftover temporary files from an interrupted import are removed |
 
 ## Local AI

@@ -76,6 +76,8 @@ Full design: [docs/PRIVACY_DESIGN.md](docs/PRIVACY_DESIGN.md),
 | `core/privacy/` | Pure Kotlin module: masks `RawMessage`s into `MaskedMessage`s (section 10) |
 | `core/privacy-verify/` | Pure Kotlin module: the residual scanner that checks masked text (section 11) |
 | `core/ingestion/` | Pure Kotlin module: imports a shared export end to end (section 12) |
+| `core/storage/` | Android library: the encrypted database for saved chats (section 13) |
+| `tools/ci/check_16kb.py` | CI check that 64-bit native libraries are aligned for 16 KB memory pages |
 | `.github/workflows/android.yml` | CI: build, tests, lint, ktlint, permission check |
 | `.github/dependabot.yml` | Weekly update PRs for pinned versions |
 | `tools/ci/check_permissions.sh` | Fails CI if the APK requests a permission |
@@ -966,3 +968,166 @@ All archives and chats are built at test run time from synthetic text.
     depends on step 5's own fail-closed tests.
   - `StructureCheck` rejects a chat of a few messages with a very long pasted
     text (fewer than 1 header per 20 lines); revisit with real exports.
+
+## 13. Module `:core:storage` (Phase 1, step 8a)
+
+### Purpose
+
+The encrypted database for saved chats. Step 8a builds the foundation: the
+database key, its life cycle, the encrypted database and its tables, and
+proof on Android that the files on disk are encrypted. Step 8b adds the
+repository that saves a `VerifiedConversation`, merges re-imports and deletes
+chats. No screen uses storage until step 9. Decision record:
+[ADR 0013](docs/adr/0013-encrypted-storage.md).
+
+### Architecture
+
+```
+SavedChatStorage (one per app process; Mutex; work on Dispatchers.IO)
+  open(createIfMissing)
+    KeyLifecycle.unlock            pure Kotlin, tested on the JVM
+      reset marker? finish reset first
+      envelope?  decode -> KEK exists? hardware? -> Keystore unwraps DEK
+      none?      create only if asked: KEK -> DEK -> envelope (atomic) -> read back + unwrap
+      any problem -> Unavailable(StorageProblem), files kept
+    EncryptedDatabaseOpener.open   Android
+      load SQLCipher (or CIPHER_UNAVAILABLE, never plain SQLite)
+      pre-check connection: cipher_version, key decrypts, schema not newer
+      Room 3 database on our SQLCipher driver (foreign keys + secure_delete on every connection)
+      database id inside == envelope's database id
+  close()      close Room, then zero the key bytes
+  deleteAll()  close, then KeyLifecycle.reset (marker, keys, files, verify)
+```
+
+Files on the phone, all in `noBackupFilesDir/saved-chats/` (private to the
+app, never backed up): `chats.db` and its `-wal`, `-shm` or `-journal`
+sidecars, `dek.envelope`, and `reset.marker` only during a reset.
+
+### Files
+
+All under `core/storage/src/main/kotlin/io/github/swastikamondal24/chatsmadeeasier/core/storage/`.
+
+| File | Responsibility |
+| --- | --- |
+| `KeyEnvelope.kt` | On-disk format of the wrapped key: versioned, explicit lengths, strict decoding; builds the authenticated data (AAD) |
+| `DatabaseKey.kt` | The unwrapped key as SQLCipher's raw-key literal `x'…'`; zeroed by `destroy()` after the database closes |
+| `KeyProtector.kt` | Interface for the Keystore key (wrap, unwrap, create, delete), `KeyBacking`, `KeyPolicy`, `KeyProtectorException` |
+| `KeystoreKeyProtector.kt` | Android Keystore implementation: AES-256-GCM, StrongBox first, real security level from `KeyInfo` |
+| `StorageFiles.kt` | File layout; atomic envelope write; reset marker |
+| `KeyLifecycle.kt` | The key state machine (table in its KDoc), `StorageProblem`, `UnlockResult`, `ResetResult` |
+| `Entities.kt` | Room tables (schema version 1) |
+| `ChatDatabase.kt` | Room database and DAOs (all `internal`) |
+| `EncryptedDatabaseOpener.kt` | Opens the database through SQLCipher only; pre-checks; our driver |
+| `SavedChatStorage.kt` | The process-wide owner the app will use: open, close, delete all |
+
+Tests: `src/test` (JVM: `KeyEnvelopeTest`, `DatabaseKeyTest`,
+`KeyLifecycleTest`, with `FakeKeyProtector` using the JDK's real AES-GCM)
+and `src/androidTest` (`EncryptedStorageTest`, on an emulator or phone).
+`core/storage/schemas/` holds the exported table layout, checked in CI.
+
+### Tables (schema version 1)
+
+| Table | Holds | Key and constraints |
+| --- | --- | --- |
+| `storage_meta` | database id (binds the file to its envelope) | key |
+| `conversations` | masked title, times, revision, counts, tool versions, verification status, per-chat digest secret | id (random UUID) |
+| `participants` | aliases in order of appearance | (chat_id, alias); cascade |
+| `import_batches` | one row per committed import: keyed digest of the source, counts, mode | id; unique (chat_id, source_digest); cascade |
+| `messages` | masked text, local time, precision, kind, sender alias, keyed content digest | id; unique (chat_id, sequence); sender must be a participant of the same chat (composite foreign key); cascade |
+| `alias_keys` | keyed digest of a real identity, its alias | (chat_id, digest); unique (chat_id, alias); cascade |
+| `scan_findings` | counts by category and severity | (batch_id, category, severity); cascade |
+
+The content digest is not unique on purpose: "Yes" sent twice in one minute
+is two messages. Step 8b matches re-imports by aligned runs of digests.
+
+### Review points: what was accepted, narrowed or rejected
+
+| Review point | Decision | Why |
+| --- | --- | --- |
+| Prove SQLCipher is really used; no plaintext fallback | Accepted | Pre-check reads `cipher_version`; emulator tests check the header, canary bytes in every file, that Android's own SQLite cannot read it, wrong key fails, `cipher_integrity_check` passes |
+| Missing / invalidated / partial keys must not reset data | Accepted | `KeyLifecycle` table; 17 JVM tests including crash and race cases |
+| Versioned envelope, AAD, atomic write, single init lock | Accepted | `KeyEnvelope`, `StorageFiles.writeEnvelopeAtomically`, `synchronized` lifecycle |
+| Raw-key mode must be verified, not assumed | Accepted | Read SQLCipher's source: `sqlite3_key` with the `x'…'` literal; device tests open, reopen and reject a wrong key |
+| Key lifetime across pooled connections | Accepted | The driver reuses the key array for new connections, so it is zeroed only in `close()` |
+| StrongBox is a runtime capability; decide software fallback | Accepted | `KeyInfo` level; software keys refused in the app, allowed only in emulator tests |
+| Create the key on first save, not on launch | Accepted | `unlock(createIfMissing)` |
+| Crash-safe delete-all with a marker | Accepted | `reset()` / `finishReset()`; keys destroyed before files |
+| Composite chat-scoped participant references | Accepted | Composite foreign key on messages |
+| Message hash must not be unique | Accepted | Column not unique; alignment in 8b |
+| Defer the raw identity vault | Accepted | Removed from the design; keyed alias digests instead |
+| Android encrypted tests as a merge gate, not debt | Accepted | `device-tests` CI job (API 29, API 35 16 KB pages) |
+| 16 KB alignment check on the final APK | Accepted | `check_16kb.py` (ELF) plus `zipalign -c -P 16` |
+| Per-chat cryptographic erasure | Rejected for now | Needs per-chat keys, breaks querying and search; documented limit |
+| Separate `derived_artifacts` table now | Rejected for now | Nothing derived exists yet; added with summaries, with cascade |
+| `PRAGMA cipher_integrity_check` on every open | Narrowed | It reads every page (slow on large stores); run in tests, later an on-demand "check saved data" |
+| Low-storage, busy and I/O errors as typed outcomes | Narrowed | Open path typed now; save path typed in 8b |
+| Benchmarks (p95 budgets) | Narrowed | Recorded as proposals; measured on the S24+ in step 9 |
+| Biometric app lock | Deferred | Separate step; no badge until it works |
+| Encrypted export | Deferred | P2 |
+
+Found while reading SQLCipher's source (not in the review):
+- SQLCipher re-applies its configuration (foreign keys OFF) to every new
+  pooled connection, so Room's one-time `PRAGMA foreign_keys = ON` would not
+  hold on all of them. Our driver enables foreign keys in the configuration.
+- Its default corruption handler deletes database files unless encryption is
+  active. We pass a handler that never deletes.
+
+### Kotlin and Android concepts introduced
+
+- **`suspend fun`**: a function that can pause while waiting (disk, database)
+  without blocking a thread. Python: `async def` + `await`, except the call
+  site needs no `await` keyword. Room 3 makes every DAO function `suspend`.
+- **`withContext(Dispatchers.IO)`**: run this block on the thread pool meant
+  for blocking I/O. Python: `await loop.run_in_executor(...)`.
+- **`Mutex` / `withLock`**: a coroutine-friendly lock; waiting suspends instead
+  of blocking. Python: `asyncio.Lock`.
+- **KSP**: Kotlin Symbol Processing, a compiler plugin that reads annotations
+  (`@Entity`, `@Dao`) and writes code (`ChatDatabase_Impl`). C++ analogy: code
+  generation at build time, like a template expanding, but producing source files.
+- **Android Keystore**: a system service that holds keys in secure hardware.
+  The app gets a handle; the key's bytes never enter the app.
+- **`noBackupFilesDir`**: app-private folder that backup and transfer skip.
+- **`internal`**: visible only inside this Gradle module. Screens in `:app`
+  cannot see the DAOs, entities or the key.
+
+### How to test
+
+JVM tests (any machine, no Android needed):
+
+```
+./gradlew :core:storage:testDebugUnitTest
+```
+
+Expected: 26 tests pass (`KeyEnvelopeTest` 6, `DatabaseKeyTest` 3,
+`KeyLifecycleTest` 17).
+
+On a phone or emulator (Galaxy S24+ with USB debugging, or an emulator):
+
+```
+./gradlew :core:storage:connectedDebugAndroidTest
+adb logcat -s EncryptedStorageTest
+```
+
+Expected: 10 tests pass. The log line `key backing=…` should read
+`STRONGBOX` on the S24+ (emulators usually show `SOFTWARE` or
+`TRUSTED_ENVIRONMENT`). Report that line back; it is the device evidence the
+review asked for.
+
+Edge cases covered: wrong key; envelope deleted, truncated or repointed; KEK
+missing, invalidated or software-only; key store outage; disk full while
+writing the envelope; crash in the middle of creation or reset; eight threads
+saving for the first time at once; a stale copy of the database after reset.
+
+### Flags
+
+- **Security:** saved data is readable whenever the app runs (no app lock
+  yet). Software-only key stores are refused, which disables saving on such
+  phones. Memory dumps on a rooted phone are out of scope (T23).
+- **Privacy:** deleting one chat is logical deletion, not cryptographic
+  erasure (shared key). "Delete everything" destroys the key.
+- **Performance:** SQLCipher adds about 2 MB per CPU type to the APK (four
+  types). Opening uses the raw key, so no PBKDF2 delay.
+- **Technical debt:** `cipher_integrity_check` only in tests; KEK rotation and
+  DEK rekey not implemented; the emulator job does not exercise StrongBox
+  (only the S24+ does); `SavedChatStorage` is a process-wide singleton until
+  dependency injection is introduced (ADR 0006).
