@@ -37,13 +37,20 @@ object WhatsAppParser {
      *   It is used only when the file itself cannot decide.
      * @param checkCancelled called regularly; throw from it (for example a
      *   CancellationException) to stop parsing.
+     * @param onSendersKnown if given, the parser makes one extra pass before
+     *   sending any message, collecting exactly the senders it will report, and
+     *   calls this with them. Masking needs every participant's name before the
+     *   first message (a name mentioned early must be recognised). The pass 1
+     *   name counts are not enough: they also count text before ": " in message
+     *   bodies, which is only resolved once the whole file has been seen.
      */
     fun parse(
         openText: () -> Reader,
         sink: MessageSink,
         dateOrderOverride: DateOrder? = null,
         progress: ProgressListener = ProgressListener { _, _ -> },
-        checkCancelled: () -> Unit = {}
+        checkCancelled: () -> Unit = {},
+        onSendersKnown: ((Set<String>) -> Unit)? = null
     ): ParseOutcome {
         val detector = FormatDetector()
         readLines(openText, pass = 1, progress, checkCancelled) { line, _ -> detector.accept(line.text) }
@@ -64,8 +71,19 @@ object WhatsAppParser {
                     DateOrderSource.CONFIRMED_BY_USER
         }
 
+        var recordPass = 2
+        if (onSendersKnown != null) {
+            val senders = LinkedHashSet<String>()
+            val collector = RecordAssembler(found.style, order, found.senders) { m -> m.sender?.let { senders += it } }
+            readLines(openText, pass = 2, progress, checkCancelled) { line, number -> collector.accept(line, number) }
+            collector.finish()
+            onSendersKnown(senders)
+            recordPass = 3
+        }
         val assembler = RecordAssembler(found.style, order, found.senders, sink)
-        readLines(openText, pass = 2, progress, checkCancelled) { line, number -> assembler.accept(line, number) }
+        readLines(openText, pass = recordPass, progress, checkCancelled) { line, number ->
+            assembler.accept(line, number)
+        }
         val counts = assembler.finish()
         return ParseOutcome.Success(
             ImportReport(
