@@ -1569,3 +1569,99 @@ four targets, flagged 0, "added by newer export: 1,000", no PROBLEM line.
   store would have deleted the first store's key on creation or reset.
 - **Tech debt**: no frame-time (jank) measurement yet.
 - **Performance**: targets are proposals until the first S24+ run.
+
+## 18. Chat statistics and search (Phase 1, step 11)
+
+Decision record: [ADR 0017](docs/adr/0017-chat-statistics.md).
+
+### Purpose
+
+The first analysis, with no model: exact numbers about a chat, a search
+that works on temporary and saved chats, and "found in this chat" (messages
+that mention links, media, questions, amounts, dates and times, or you), each
+opening the messages behind it.
+
+### Architecture
+
+```
+Temporary chat (checked) --VerifiedConversation--> AnalysisInput.of ---------\
+Saved chat --StoreShelf.allMessages (page by page)--> list of AnalysisMessage --+
+                                                                                |
+  ImportViewModel.openMessages(): loaded once per open chat, memory only         |
+      |                                                                          |
+      +--> statistics: AnalysisInput (ofSaved refuses "Check again")             |
+      |      .within(period) --> ChatStats.of + ChatFinder.found(period, me)     |
+      |      --> StatsView --> StatisticsScreen (tap a "found" row --> search)   |
+      |                                                                          |
+      +--> search: ChatFinder.find(words, "phrases", names->tags, sender,        |
+             period, filter, me) --> FindView --> SearchScreen                   |
+             tap a result: saved chat reloads 5 messages before it and scrolls;  |
+             temporary chat scrolls to it                                        |
+```
+
+| File | Responsibility |
+|---|---|
+| `core/analysis/.../AnalysisInput.kt` | The only input statistics accept; private constructor, two checked doors; `within(period)` |
+| `core/analysis/.../ChatStats.kt` | All statistics in one pass; counting rules in its KDoc |
+| `core/analysis/.../Finder.kt` | `ChatFinder` (search, found counts), `FindFilter`, `Period`, `FindQuery`, `Found` |
+| `core/analysis/.../Signals.kt` | Regexes for amounts and explicit dates/times; links, questions, mentions |
+| `core/analysis/.../Text.kt` | Words (any script), filler words, emoji, tags |
+| `app/.../importing/StoreShelf.kt` | `allMessages`: the whole saved chat, a page at a time |
+| `app/.../importing/ImportViewModel.kt` | Statistics, period, "which one is you", search and opening a result |
+| `app/.../ui/screens/StatisticsScreen.kt` | Period chips, "found" card, "which one is you", Canvas charts |
+| `app/.../ui/screens/SearchScreen.kt` | Search box, filter/period/sender chips, results |
+
+### Kotlin concepts
+
+- **Private constructor + factory functions** (`AnalysisInput`): like a C++
+  class with a private constructor and static `create` functions that check
+  their arguments. Nothing else can make one.
+- **`@RequiresOptIn`** (`@VerifiedWhenSaved`): calling the function is a
+  compile error unless the caller writes `@OptIn(...)`, a visible promise.
+  `ImportViewModel.refreshStats` is the one caller.
+- **`enum class Period(val days: Long?)`**: an enum whose entries carry a
+  value, like a Python `Enum` with a tuple value.
+- **Generic composable `ChipRow<T>`**: one function for filters, periods,
+  senders and members (C++ template, Python `TypeVar`).
+- **Canvas**: a Composable you draw on with `drawRoundRect`, like an HTML canvas.
+
+### Alternatives
+
+- A chart library: one more dependency for two bar charts. Rejected.
+- Search in SQL (`LIKE`) or an FTS index: SQL alone cannot do names, filters
+  and phrases together; FTS writes another copy of the text. The chat is in
+  memory anyway for statistics, so search runs there.
+- Statistics from the screen's display data: would mix the display and
+  analysis pathways (ADR 0014). Rejected.
+- Keyword "action items" or "deadlines": would look certain and be wrong
+  often. Only "mentions a date" now; meaning comes with the model.
+
+### How to test
+
+- `./gradlew :core:analysis:test` (13 tests: statistics, search, filters,
+  periods, signals, the 50,000-message timing).
+- `./gradlew :app:testDebugUnitTest` (SavingFlowTest: 8 statistics and search tests).
+- On the S24+:
+  1. Open a chat (Just look). After the checks, tap Search, type a word, then
+     a member's name, then try Questions and Amounts. Tap a result: the chat
+     scrolls to it.
+  2. Tap Statistics. Change the period to Last 7 days: numbers change. Pick
+     yourself under "Which one is you?": "Mentions of you" appears. Tap it.
+  3. Repeat on a saved chat; a result opens the chat at that message, and
+     "Back to the start" returns to the top.
+
+### Edge cases
+
+- One member: no sender chips, no "which one is you". Empty or system-only chat: zeros.
+- A saved chat marked "Check again": statistics refused with an explanation; search works.
+- More than 200 results: the newest 200 are shown with the total.
+- Search with nothing typed and no filter: shows a hint, not the whole chat.
+- "Rs 500" and "500/-" count as amounts; "500 people" does not. "13/14" is not a date; "1/2" is (1 February).
+- Leaving the app for 5 minutes: the chat, its statistics, search and "which one is you" close.
+
+### Flags
+
+- **Privacy**: top words can be personal; they live only while the chat is open.
+- **Performance**: the open chat is held in memory (about 10 MB at 50,000 messages).
+- **Tech debt**: emoji counted per code point; signals are regexes tuned for
+  English and Indian formats; link kinds are unknown until masking keeps a category.

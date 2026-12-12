@@ -262,7 +262,10 @@ fun SavedChatScreen(
     onLoadMore: () -> Unit,
     onAddExport: () -> Unit,
     onDelete: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    // Step 11
+    onStatistics: () -> Unit = {},
+    search: SearchActions = SearchActions()
 ) {
     val textColors = rememberTextColors()
     val dayFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
@@ -281,35 +284,35 @@ fun SavedChatScreen(
     LaunchedEffect(nearEnd, saved.messages.size) {
         if (nearEnd) onLoadMore()
     }
+    // After opening a search result: scroll to it once it is loaded.
+    LaunchedEffect(saved.focus, saved.messages.size) {
+        val focus = saved.focus ?: return@LaunchedEffect
+        val index = listIndexOf(saved.messages, focus) ?: return@LaunchedEffect
+        listState.scrollToItem(index + if (saved.startSequence > 0) 2 else 1)
+        search.onFocusShown()
+    }
     val title = saved.title.ifBlank { names.values.joinToString(", ") }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(kicker = stringResource(R.string.saved_kicker), onBack = onBack) { OnDeviceBadge() }
-        Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            ScreenTitle(title)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (saved.total > 0) {
-                    Muted(
-                        pluralStringResource(R.plurals.conversation_count, saved.total, saved.total),
-                        Modifier.weight(1f)
-                    )
-                } else {
-                    Row(Modifier.weight(1f)) {}
-                }
-                if (saved.needsCheck) Pill(stringResource(R.string.saved_check_again), LocalAppColors.current.review)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Muted(
-                    stringResource(if (names.isEmpty()) R.string.saved_masked_note else R.string.saved_names_note),
-                    Modifier.weight(1f)
+        // Pinned: only the controls. Title and notes scroll with the messages,
+        // so a small screen still shows messages (see ConversationScreen).
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.screen),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            QuietButton(stringResource(R.string.search_open), search.onOpen, Modifier.testTag("open_search"))
+            QuietButton(stringResource(R.string.open_stats), onStatistics, Modifier.testTag("open_stats"))
+            Row(Modifier.weight(1f)) {}
+            if (names.isNotEmpty()) {
+                QuietButton(
+                    stringResource(if (view.revealAll) R.string.hide_all else R.string.show_names),
+                    { onRevealAll(!view.revealAll) },
+                    Modifier.testTag("reveal_all")
                 )
-                if (names.isNotEmpty()) {
-                    QuietButton(
-                        stringResource(if (view.revealAll) R.string.hide_all else R.string.show_names),
-                        { onRevealAll(!view.revealAll) },
-                        Modifier.testTag("reveal_all")
-                    )
-                }
             }
         }
         LazyColumn(
@@ -320,18 +323,45 @@ fun SavedChatScreen(
             contentPadding = PaddingValues(horizontal = Spacing.screen, vertical = Spacing.m),
             verticalArrangement = Arrangement.spacedBy(Spacing.s)
         ) {
+            item(key = "header") {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    ScreenTitle(title)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (saved.total > 0) {
+                            Muted(
+                                pluralStringResource(R.plurals.conversation_count, saved.total, saved.total),
+                                Modifier.weight(1f)
+                            )
+                        } else {
+                            Row(Modifier.weight(1f)) {}
+                        }
+                        if (saved.needsCheck) {
+                            Pill(
+                                stringResource(R.string.saved_check_again),
+                                LocalAppColors.current.review
+                            )
+                        }
+                    }
+                    Muted(
+                        stringResource(if (names.isEmpty()) R.string.saved_masked_note else R.string.saved_names_note)
+                    )
+                }
+            }
+            if (saved.startSequence > 0) {
+                item(key = "from_result") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Muted(stringResource(R.string.saved_from_result), Modifier.weight(1f))
+                        QuietButton(
+                            stringResource(R.string.saved_back_to_start),
+                            search.onFromStart,
+                            Modifier.testTag("from_start")
+                        )
+                    }
+                }
+            }
             itemsWithDays(saved.messages) { row ->
                 when (row) {
-                    is SavedRow.Day -> Text(
-                        dayFormat.format(row.date),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = Spacing.s)
-                            .semantics { heading() }
-                    )
+                    is SavedRow.Day -> DayLine(dayFormat.format(row.date))
 
                     is SavedRow.Message -> SavedMessageCard(
                         row.message,
@@ -428,7 +458,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.itemsWithDays(
 }
 
 @Composable
-private fun SavedMessageCard(
+internal fun SavedMessageCard(
     m: SavedMessage,
     names: Map<Alias, String>,
     view: ViewPrefs,
@@ -468,4 +498,37 @@ private fun SavedMessageCard(
             }
         }
     }
+}
+
+/** Step 11: search and scrolling to a result, grouped to keep the screen's parameter list short. */
+class SearchActions(val onOpen: () -> Unit = {}, val onFromStart: () -> Unit = {}, val onFocusShown: () -> Unit = {})
+
+@Composable
+internal fun DayLine(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.s)
+            .semantics { heading() }
+    )
+}
+
+/** Position of a message in [itemsWithDays]' rows (date headers included). */
+private fun listIndexOf(messages: List<SavedMessage>, sequence: Long): Int? {
+    var index = 0
+    var day: java.time.LocalDate? = null
+    for (m in messages) {
+        val d = m.dateTime.toLocalDate()
+        if (d != day) {
+            index++
+            day = d
+        }
+        if (m.sequence == sequence) return index
+        index++
+    }
+    return null
 }

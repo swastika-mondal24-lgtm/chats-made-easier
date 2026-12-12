@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
@@ -112,6 +113,24 @@ class StoreShelf(private val storage: SavedChatStorage) : ChatShelf {
 
     override suspend fun memberNames(chatId: ChatId): Map<Alias, String> =
         (store.memberNames(chatId) as? Outcome.Ok)?.value.orEmpty()
+
+    /** Reads the whole chat a page at a time (for statistics and search, step 11). */
+    override suspend fun allMessages(chatId: ChatId): List<AnalysisMessage>? {
+        val all = ArrayList<AnalysisMessage>()
+        var from = 0L
+        while (true) {
+            // The store caps each page itself; stop at the first empty page, so
+            // this does not depend on that cap (one extra, empty query).
+            val page = when (val r = store.messages(chatId, from)) {
+                is Outcome.Error -> return null
+                is Outcome.Ok -> r.value
+            }
+            if (page.isEmpty()) break
+            page.mapTo(all) { AnalysisMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText) }
+            from = page.last().sequence + 1
+        }
+        return all
+    }
 
     override suspend fun delete(chatId: ChatId): Boolean = (store.delete(chatId) as? Outcome.Ok)?.value == true
 

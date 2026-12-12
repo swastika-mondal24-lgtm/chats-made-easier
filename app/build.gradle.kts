@@ -71,6 +71,7 @@ dependencies {
     // Encrypted saved-chat storage (step 8), used for saved chats since step 9b
     // (only through importing/StoreShelf.kt).
     implementation(project(":core:storage"))
+    implementation(project(":core:analysis"))
 
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

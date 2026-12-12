@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
@@ -164,6 +165,12 @@ interface ChatShelf {
 
     suspend fun memberNames(chatId: ChatId): Map<Alias, String>
 
+    /**
+     * Step 11: every masked message of a saved chat, in chat order, read a page
+     * at a time (about 10 MB at 50,000 messages). Null if storage failed.
+     */
+    suspend fun allMessages(chatId: ChatId): List<AnalysisMessage>?
+
     suspend fun delete(chatId: ChatId): Boolean
 
     /** Deletes every saved chat and the key. True when nothing is left. */
@@ -193,6 +200,8 @@ interface ChatShelf {
             override suspend fun page(chatId: ChatId, fromSequence: Long, limit: Int): List<SavedMessage>? = null
 
             override suspend fun memberNames(chatId: ChatId): Map<Alias, String> = emptyMap()
+
+            override suspend fun allMessages(chatId: ChatId): List<AnalysisMessage>? = null
 
             override suspend fun delete(chatId: ChatId) = false
 
