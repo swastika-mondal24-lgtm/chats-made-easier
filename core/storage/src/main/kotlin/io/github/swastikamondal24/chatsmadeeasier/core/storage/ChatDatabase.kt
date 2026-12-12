@@ -1,11 +1,13 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.storage
 
+import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Database
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.RoomDatabase
+import kotlinx.coroutines.flow.Flow
 
 /**
  * The Room database. `abstract`: KSP generates the implementation
@@ -77,6 +79,10 @@ internal interface ConversationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAliasKeys(rows: List<AliasKeyEntity>)
 
+    /** Re-import: a digest already stored for this chat is kept as it is. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAliasKeysIfNew(rows: List<AliasKeyEntity>)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertFindingCounts(rows: List<ScanFindingCountEntity>)
 
@@ -101,4 +107,101 @@ internal interface ConversationDao {
             "(SELECT COUNT(*) FROM scan_findings WHERE chat_id = :chatId)"
     )
     suspend fun rowsBelongingTo(chatId: String): Int
+
+    @Query("SELECT revision FROM conversations WHERE id = :chatId")
+    suspend fun revision(chatId: String): Long?
+
+    @Query("SELECT digest_secret FROM conversations WHERE id = :chatId")
+    suspend fun digestSecret(chatId: String): ByteArray?
+
+    @Query("SELECT digest, alias FROM alias_keys WHERE chat_id = :chatId")
+    suspend fun aliasKeys(chatId: String): List<AliasKeyRow>
+
+    @Query("SELECT alias, ordinal FROM participants WHERE chat_id = :chatId ORDER BY ordinal")
+    suspend fun participants(chatId: String): List<ParticipantRow>
+
+    /** Every stored message's keyed digest, in chat order, for matching a re-import. */
+    @Query("SELECT content_digest FROM messages WHERE chat_id = :chatId ORDER BY sequence")
+    suspend fun contentDigests(chatId: String): List<ByteArray>
+
+    @Query("SELECT COUNT(*) FROM import_batches WHERE id = :batchId")
+    suspend fun batchCount(batchId: String): Int
+
+    @Query("SELECT COUNT(*) FROM import_batches WHERE chat_id = :chatId")
+    suspend fun batchCountForChat(chatId: String): Int
+
+    @Query("SELECT COUNT(*) FROM import_batches WHERE chat_id = :chatId AND source_digest = :sourceDigest")
+    suspend fun sourceCount(chatId: String, sourceDigest: ByteArray): Int
+
+    @Query("DELETE FROM import_batches WHERE chat_id = :chatId")
+    suspend fun deleteBatches(chatId: String)
+
+    @Query("DELETE FROM messages WHERE chat_id = :chatId")
+    suspend fun deleteMessages(chatId: String)
+
+    @Query("DELETE FROM participants WHERE chat_id = :chatId")
+    suspend fun deleteParticipants(chatId: String)
+
+    @Query("DELETE FROM scan_findings WHERE chat_id = :chatId")
+    suspend fun deleteFindingCounts(chatId: String)
+
+    /**
+     * Publishes a new revision, but only if nobody else changed the chat since
+     * the save was prepared ([expected]). Returns 0 rows when it was changed.
+     */
+    @Query(
+        "UPDATE conversations SET updated_at = :now, revision = revision + 1, message_count = :messages, " +
+            "participant_count = :participants, parser_version = :parser, engine_version = :engine, " +
+            "scanner_version = :scanner, verification_status = 'VERIFIED' " +
+            "WHERE id = :chatId AND revision = :expected"
+    )
+    suspend fun publishRevision(
+        chatId: String,
+        expected: Long,
+        now: Long,
+        messages: Int,
+        participants: Int,
+        parser: Int,
+        engine: Int,
+        scanner: Int
+    ): Int
+
+    /** The chat list, newest first; Room re-runs it whenever a table it reads changes. */
+    @Query(
+        "SELECT id, masked_title, updated_at, message_count, participant_count, parser_version, engine_version, " +
+            "scanner_version FROM conversations ORDER BY updated_at DESC"
+    )
+    fun observeSummaries(): Flow<List<SummaryRow>>
+
+    /** One page of a chat, in order, starting at [fromSequence]. */
+    @Query(
+        "SELECT id, sequence, local_time, precision, sender_alias, kind, masked_text FROM messages " +
+            "WHERE chat_id = :chatId AND sequence >= :fromSequence ORDER BY sequence LIMIT :limit"
+    )
+    suspend fun page(chatId: String, fromSequence: Long, limit: Int): List<MessageRow>
 }
+
+internal class AliasKeyRow(val digest: ByteArray, val alias: String)
+
+internal class ParticipantRow(val alias: String, val ordinal: Int)
+
+internal class SummaryRow(
+    val id: String,
+    @ColumnInfo(name = "masked_title") val maskedTitle: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "message_count") val messageCount: Int,
+    @ColumnInfo(name = "participant_count") val participantCount: Int,
+    @ColumnInfo(name = "parser_version") val parserVersion: Int,
+    @ColumnInfo(name = "engine_version") val engineVersion: Int,
+    @ColumnInfo(name = "scanner_version") val scannerVersion: Int
+)
+
+internal class MessageRow(
+    val id: String,
+    val sequence: Long,
+    @ColumnInfo(name = "local_time") val localTime: String,
+    val precision: String,
+    @ColumnInfo(name = "sender_alias") val senderAlias: String?,
+    val kind: String,
+    @ColumnInfo(name = "masked_text") val maskedText: String
+)

@@ -216,6 +216,9 @@ class ResidualPiiScanner internal constructor(
     }
 
     companion object {
+        /** Version of the detectors and policies; raise it when a change could flag text differently (see PrivacySession.ENGINE_VERSION). */
+        const val SCANNER_VERSION = 1
+
         internal fun defaultDetectors(known: KnownValues): List<ResidualDetector> = listOf(
             known.detector(),
             NumberRiskDetector,

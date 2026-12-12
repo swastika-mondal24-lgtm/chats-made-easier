@@ -1,6 +1,6 @@
 # 0013. Encrypted storage: Room 3 on SQLCipher, Keystore-wrapped key, fail closed
 
-- Status: Accepted (step 8a; step 8b adds the repository)
+- Status: Accepted (step 8a: encrypted database; step 8b: the conversation store)
 - Date: 2026-12-12
 
 ## Context
@@ -60,6 +60,34 @@ Option 4.
 - **No identity vault yet.** Real names are not stored. Step 8b keeps aliases
   stable across re-imports with keyed digests (HMAC with a per-chat secret)
   instead of the names themselves.
+
+### Step 8b: the conversation store
+
+- **Only verified chats.** `ConversationStore.save` takes a
+  `VerifiedConversation`, which only the import can build. No API writes raw
+  text, names or a flagged message.
+- **The target is chosen before the import.** `prepare(NewChat | Existing)`
+  returns a `SaveTicket` whose import options carry the chat's alias
+  continuation. A saved chat is never guessed from its title or people.
+  A conversation imported with another ticket is refused (`WRONG_TICKET`).
+- **One transaction per save.** Conversation, participants, alias digests,
+  batch, messages and finding counts are written together, and the revision
+  is published last with `UPDATE ... WHERE revision = expected`. A save
+  prepared before another save landed is rolled back (`CHANGED_SINCE_PREPARE`).
+- **Re-imports.** Messages get a keyed digest (HMAC with the chat's secret,
+  position left out). The stored chat's last messages must line up one for
+  one with the new export (`OverlapMatcher`); then only the newer messages
+  are appended. Identical messages are kept, never merged. A short, ambiguous
+  or missing overlap asks the person: replace the saved chat, or keep the
+  export as a separate chat. Nothing is merged or deleted on a guess.
+- **Idempotent.** A retried save with the same ticket, or the same file saved
+  again (keyed digest of its SHA-256), writes nothing.
+- **Versions.** Parser, masking and scanner versions are stored; the chat list
+  marks chats verified with older tools for re-checking.
+- **Typed errors.** Database exceptions never leave the store (their messages
+  can quote SQL); callers get a `StoreError`.
+- **Delete** removes one chat with cascading foreign keys, then checkpoints the
+  write-ahead log so deleted pages do not linger there.
 
 ## Consequences
 

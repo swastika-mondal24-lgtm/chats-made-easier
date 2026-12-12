@@ -76,7 +76,7 @@ Full design: [docs/PRIVACY_DESIGN.md](docs/PRIVACY_DESIGN.md),
 | `core/privacy/` | Pure Kotlin module: masks `RawMessage`s into `MaskedMessage`s (section 10) |
 | `core/privacy-verify/` | Pure Kotlin module: the residual scanner that checks masked text (section 11) |
 | `core/ingestion/` | Pure Kotlin module: imports a shared export end to end (section 12) |
-| `core/storage/` | Android library: the encrypted database for saved chats (section 13) |
+| `core/storage/` | Android library: the encrypted database for saved chats (section 13) and the conversation store (section 14) |
 | `tools/ci/check_16kb.py` | CI check that 64-bit native libraries are aligned for 16 KB memory pages |
 | `.github/workflows/android.yml` | CI: build, tests, lint, ktlint, permission check |
 | `.github/dependabot.yml` | Weekly update PRs for pinned versions |
@@ -1060,7 +1060,7 @@ is two messages. Step 8b matches re-imports by aligned runs of digests.
 | Per-chat cryptographic erasure | Rejected for now | Needs per-chat keys, breaks querying and search; documented limit |
 | Separate `derived_artifacts` table now | Rejected for now | Nothing derived exists yet; added with summaries, with cascade |
 | `PRAGMA cipher_integrity_check` on every open | Narrowed | It reads every page (slow on large stores); run in tests, later an on-demand "check saved data" |
-| Low-storage, busy and I/O errors as typed outcomes | Narrowed | Open path typed now; save path typed in 8b |
+| Low-storage, busy and I/O errors as typed outcomes | Accepted | Open path typed in 8a; save path typed in 8b (`StoreError`, section 14) |
 | Benchmarks (p95 budgets) | Narrowed | Recorded as proposals; measured on the S24+ in step 9 |
 | Biometric app lock | Deferred | Separate step; no badge until it works |
 | Encrypted export | Deferred | P2 |
@@ -1131,3 +1131,112 @@ saving for the first time at once; a stale copy of the database after reset.
   DEK rekey not implemented; the emulator job does not exercise StrongBox
   (only the S24+ does); `SavedChatStorage` is a process-wide singleton until
   dependency injection is introduced (ADR 0006).
+
+## 14. The conversation store (Phase 1, step 8b)
+
+### Purpose
+
+`ConversationStore` is the only way chats go into encrypted storage and come
+back out. It saves a verified chat, adds the new messages of a later export of
+the same chat, replaces a saved chat when the person asks, deletes one chat,
+lists saved chats and reads them a page at a time. Still no screen uses it
+until step 9.
+
+### Architecture
+
+```
+person picks "new chat" or a saved chat
+        │
+ConversationStore.prepare(target) ──► SaveTicket (chat id, chat secret, revision, alias continuation)
+        │
+ImportPipeline.run(source, ticket.importOptions())   (step 7, now numbers people from the saved chat)
+        │
+VerifiedConversation (+ alias digests, file hash, tool versions, finding counts)
+        │
+ConversationStore.preview(ticket, conversation) ──► NewChat / Append / NothingNew / AlreadyImported / NeedsChoice
+        │
+ConversationStore.save(ticket, conversation, replace)
+        └─ one write transaction: rows + messages + revision check ──► Saved / NotSaved / Failed(StoreError)
+```
+
+Alias continuity: the saved chat keeps, per identity, only
+`HMAC(chat secret, type | version | canonical value)` and its alias. On
+re-import, masking computes the same digest for each person it meets and reuses
+the alias, so "Ravi" stays PERSON_2 even if he speaks first in the new export.
+Newcomers get the next free number.
+
+Re-import matching: each message gets a keyed digest of (time as written,
+precision, kind, sender alias, masked text). Position is left out on purpose,
+because it shifts between exports. `OverlapMatcher` looks for the stored
+chat's last messages, one for one and in order, inside the new export:
+
+```
+stored    A B C D E               stored    A B C D E
+incoming      C D E F G  → append F G       incoming  X B C D E F → ask the person
+```
+
+### Files
+
+| File | Responsibility |
+| --- | --- |
+| `core/ingestion/.../Continuity.kt` | `AliasContinuation` (secret + known digests), `AliasDigest`, `ToolVersions`, `FindingCount` |
+| `core/privacy/.../IdentityRegistry.kt` | Accepts a lookup for previous aliases and the aliases already taken |
+| `core/ingestion/.../Conversations.kt` | `VerifiedConversation` now carries the file hash, tool versions, finding counts, alias digests and which continuation it was imported with |
+| `core/storage/.../KeyedDigests.kt` | HMAC digests of messages and files with the chat's secret |
+| `core/storage/.../OverlapMatcher.kt` | Pure alignment of stored and incoming digests |
+| `core/storage/.../ConversationStore.kt` | The public repository: tickets, preview, save, delete, list, page, typed errors |
+| `core/storage/.../ChatDatabase.kt` | New queries: revision, guarded publish, digests, summaries as a `Flow`, pages |
+
+### Review points: what was accepted, narrowed or rejected (8b)
+
+| Review point | Decision | Why |
+| --- | --- | --- |
+| Repository accepts only verified conversations | Accepted | `save` takes `VerifiedConversation` only; its constructor is internal to the import |
+| Typed save errors, no raw exceptions | Accepted | `StoreError`; SQL exception messages can quote data, so they never leave the store |
+| Idempotent imports | Accepted | Batch id per ticket, plus keyed hash of the file per chat |
+| Re-import by message hash | Narrowed | Hashes are not identities (repeated "ok"), so matching is by aligned runs; unclear cases ask the person instead of merging |
+| Stable aliases across re-imports | Accepted | Keyed alias digests; the raw identity vault stays deferred |
+| Store tool versions; re-verify after upgrades | Accepted | Versions per chat; `needsReverification` in the chat list. Re-running the check is step 9 |
+| Concurrency | Accepted | Store work runs under the storage lock; revision check catches a ticket made before another save |
+| Detect "same chat" automatically from title or people | Rejected | Titles and people are masked and can collide; the person chooses the target |
+| Merge two different exports message by message | Rejected | No message ids in exports; a wrong merge silently corrupts history. Replace or keep separate instead |
+
+### Kotlin and Android concepts introduced
+
+- **`sealed interface`** (`SavePreview`, `SaveResult`, `Outcome`): a closed set
+  of result types; `when` must handle each. C++ analogy: `std::variant` with
+  `std::visit`; Python: a tagged union checked by a type checker.
+- **`Flow<List<...>>`**: a stream of values over time; Room emits a new list
+  whenever a table it reads changes. Python: an async generator.
+- **`withWriteTransaction { }`**: Room 3 runs the block in one SQLite
+  `BEGIN IMMEDIATE ... COMMIT`; any exception rolls everything back.
+- **Identity comparison `===`**: same object, not equal contents. Used to tie a
+  conversation to the exact ticket it was imported with.
+
+### How to test
+
+```
+./gradlew :core:storage:testDebugUnitTest :core:ingestion:test :core:privacy:test
+./gradlew :core:storage:connectedDebugAndroidTest
+```
+
+Expected: 42 storage JVM tests (adds `OverlapMatcherTest` 11 and
+`KeyedDigestsTest` 5), 6 continuity tests in ingestion, and 19 device tests
+(adds `ConversationStoreTest` 9).
+
+Edge cases covered: retry with the same ticket; the same file twice; an export
+starting later in the chat; repeated identical messages; a newcomer; first
+speaker swapped; an unrelated export (asks, then replaces); a stale ticket; a
+conversation imported for another chat; deleting one of two chats; storage
+closed; a target chat that no longer exists.
+
+### Flags
+
+- **Privacy:** keyed digests reveal nothing without the database key, but they
+  are stored inside it, so a person with the unlocked database can test
+  guesses. Same exposure as the masked text itself.
+- **Performance:** a save reads all stored digests of that chat (32 bytes per
+  message; about 3 MB for 100,000 messages). Inserts are chunked in 1,000s in
+  one transaction. Measured on the S24+ in step 9.
+- **Technical debt:** a ticket held across an app restart is lost (the person
+  imports again); re-verification after an upgrade only marks chats so far.
