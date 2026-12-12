@@ -26,4 +26,5 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0014](0014-display-and-analysis-pathways.md) | Keep a display pathway beside the analysis pathway; only a full re-check verifies | Accepted |
 | [0015](0015-saved-chats-and-member-names.md) | Choose the destination before import; save only checked chats; keep member names for the screen | Accepted |
 | [0016](0016-on-phone-speed-test.md) | Measure speed on the phone with a debug-only speed test in its own store | Accepted |
+| [0017](0017-chat-statistics.md) | Chat statistics, search and "found in this chat", without a model | Accepted |
 | [0018](0018-on-device-model.md) | On-device model: Gemma 4 through LiteRT-LM, picked by the person, pinned by hash | Accepted |

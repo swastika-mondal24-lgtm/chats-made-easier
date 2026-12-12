@@ -1,6 +1,11 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
 import androidx.compose.runtime.Immutable
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatFinder
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.ChatStats
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindFilter
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Found
+import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportError
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportStage
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSummary
@@ -57,6 +62,12 @@ sealed interface Screen {
 
     /** Step 9b: one saved chat, read from encrypted storage a page at a time. */
     data object SavedChat : Screen
+
+    /** Step 11: exact statistics of the open checked chat or saved chat. */
+    data object Statistics : Screen
+
+    /** Step 11: search with filters, in the open checked chat or saved chat. */
+    data object Search : Screen
 
     /** Step 12: install, check and delete the on-device model. */
     data object Model : Screen
@@ -159,7 +170,53 @@ data class SavedChatView(
     val messages: List<SavedMessage> = emptyList(),
     val endReached: Boolean = false,
     val loading: Boolean = true,
+    val failed: Boolean = false,
+    /** Step 11: the first sequence shown (above 0 after opening a search result). */
+    val startSequence: Long = 0,
+    /** Step 11: scroll to this message once it is loaded (a search result). */
+    val focus: Long? = null
+)
+
+/**
+ * Step 11: the search screen. Results are masked messages, newest first, at
+ * most [ChatFinder.MAX_RESULTS] of [total]. Dropped with the chat.
+ */
+data class FindView(
+    val names: Map<Alias, String>,
+    /** Everyone who wrote in the chat, for the sender filter and "Which one is you?". */
+    val members: List<Alias> = emptyList(),
+    val query: String = "",
+    val filter: FindFilter = FindFilter.ALL,
+    val sender: Alias? = null,
+    val period: Period = Period.ALL,
+    val me: Alias? = null,
+    val results: List<SavedMessage>? = null,
+    val total: Int = 0,
+    val loading: Boolean = false,
     val failed: Boolean = false
+) {
+    /** Something to search for: words, a filter or a sender. An empty search would list the whole chat. */
+    val ready: Boolean get() = query.isNotBlank() || filter != FindFilter.ALL || sender != null
+}
+
+/**
+ * Step 11: the statistics screen. Counts and top words of one chat: private
+ * like the chat itself, so it is dropped whenever the chat is closed.
+ */
+data class StatsView(
+    val title: String,
+    val names: Map<Alias, String>,
+    val loading: Boolean = true,
+    val stats: ChatStats? = null,
+    val needsCheck: Boolean = false,
+    val failed: Boolean = false,
+    /** The period the numbers cover, counted back from the last message. */
+    val period: Period = Period.ALL,
+    /** The member the person said they are (for "mentions of you"); kept only while the chat is open. */
+    val me: Alias? = null,
+    val members: List<Alias> = emptyList(),
+    /** Links, media, questions, amounts and dates mentioned in the period. */
+    val found: Found? = null
 )
 
 /**
@@ -219,6 +276,12 @@ data class AppState(
     val destination: Destination = Destination.JustLook,
     /** Number for the notice (for example how many messages still need review). */
     val noticeCount: Int = 0,
+    /** Step 11: statistics, while that screen is open. */
+    val stats: StatsView? = null,
+    /** Step 11: search, while that screen is open. */
+    val find: FindView? = null,
+    /** Step 11: scroll the temporary chat to this message (a search result). */
+    val conversationFocus: Long? = null,
     /** Step 12: the on-device model screen's state. */
     val model: ModelView = ModelView()
 )

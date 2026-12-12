@@ -225,6 +225,22 @@ Design in [ADR 0015](adr/0015-saved-chats-and-member-names.md).
 - **Deleting** removes a chat with its names and digests; "Delete all" removes
   every chat and the key, after the person types DELETE.
 
+## Statistics and search (Phase 1, step 11)
+
+Design in [ADR 0017](adr/0017-chat-statistics.md).
+
+- Statistics read only checked, masked messages (`AnalysisInput`); never
+  originals, reveals, or a chat that still needs review or re-checking.
+- Search and "found in this chat" read the same masked messages in memory.
+  Links are already `URL_n` tags, so the app cannot tell a form from a
+  meeting link, and does not try.
+- "Which one is you?" is kept in memory only while the chat is open; it is
+  never saved.
+- Nothing is computed off the phone, stored, or sent. No search index is
+  written. Everything is dropped when the chat closes or the app times out.
+- Top words may still be personal (topics, places). They are treated like the
+  chat itself: shown only while the chat is open.
+
 ## Speed test (Phase 1, step 10, debug builds only)
 
 Design in [ADR 0016](adr/0016-on-phone-speed-test.md).
