@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -40,12 +41,10 @@ class SpeedTestSmokeTest {
         for (stage in SpeedTest.Stage.entries) assertEquals(stage.name, 1, report.times.getValue(stage).size)
         assertEquals(0, report.flagged)
         assertEquals("only the newer messages are added", SpeedTest.extraFor(SpeedTest.QUICK), report.appended)
-        assertFalse(
-            "speed test files are deleted",
-            File(context.noBackupFilesDir, "speed-test").listFiles().orEmpty().any {
-                it.isFile
-            }
-        )
+        val left = File(context.noBackupFilesDir, "speed-test").listFiles().orEmpty().filter {
+            it.isFile
+        }.map { it.name }
+        assertTrue("speed test files left behind: $left", left.isEmpty())
         assertFalse("not judged below 50,000 messages", report.judged)
     }
 }
