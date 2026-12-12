@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FF1B5E20</color>
+    <!-- Same as the Compose background token in ui/theme/Theme.kt. -->
+    <color name="background">#FF101722</color>
 </resources>

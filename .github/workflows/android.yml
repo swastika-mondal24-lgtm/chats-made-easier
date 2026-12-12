@@ -77,8 +77,20 @@ jobs:
 
       - name: Build, unit tests, Android Lint and ktlint
         run: |
+          # `help` above does not resolve every configuration (test and lint
+          # classpaths are resolved only when the build needs them), so a new
+          # dependency can still meet a rate limit here. Retry only on HTTP 429;
+          # Gradle keeps what it already downloaded and built.
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          ./gradlew --no-daemon --stacktrace build
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --stacktrace build 2>&1 | tee build.log; test "${PIPESTATUS[0]}" -eq 0; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -q "status code 429" build.log; then
+              echo "Rate limited by a repository (attempt $attempt); waiting 90 s"
+              sleep 90
+              continue
+            fi
+            exit 1
+          done
 
       - name: Check that the app requests no permissions
         run: |
@@ -123,7 +135,8 @@ jobs:
 
   device-tests:
     # The production encryption path (SQLCipher native library, Android Keystore,
-    # Room 3, files on disk) cannot run on the JVM, so it runs on emulators:
+    # Room 3, files on disk) and the app's screens (step 9a: import, review,
+    # FLAG_SECURE, share checks) cannot run on the JVM, so they run on emulators:
     # API 29 (the app's minimum) and API 35 with 16 KB memory pages.
     # Runs after `build`, which fills the Gradle download cache, so the two
     # emulator jobs download almost nothing (Maven Central rate-limits runners).
@@ -193,9 +206,9 @@ jobs:
       - name: Build the test APKs before the emulator starts
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          ./gradlew --no-daemon :core:storage:assembleDebugAndroidTest
+          ./gradlew --no-daemon :core:storage:assembleDebugAndroidTest :app:assembleDebugAndroidTest
 
-      - name: Encrypted-storage tests on API ${{ matrix.api-level }} (${{ matrix.target }})
+      - name: Encrypted-storage and app UI tests on API ${{ matrix.api-level }} (${{ matrix.target }})
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
@@ -205,7 +218,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb shell getconf PAGE_SIZE
-            JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon :core:storage:connectedDebugAndroidTest || (adb logcat -d -s SQLiteConnection SQLiteDatabase SQLiteLog EncryptedStorageTest TestRunner | tail -150; exit 1)
+            JAVA_HOME="$JAVA_HOME_17_X64" timeout 1500 ./gradlew --no-daemon --continue :core:storage:connectedDebugAndroidTest :app:connectedDebugAndroidTest || (adb logcat -d -s SQLiteConnection SQLiteDatabase SQLiteLog EncryptedStorageTest TestRunner AndroidRuntime MainWatch | tail -400; adb logcat -d "*:W" | tail -300; exit 1)
 
       - name: Print failed device tests
         if: always()
@@ -213,7 +226,7 @@ jobs:
           # JUnit XML results, failures only, so they are readable in the log.
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
-          for path in glob.glob("core/storage/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
+          for path in glob.glob("core/storage/build/outputs/androidTest-results/connected/**/*.xml", recursive=True) + glob.glob("app/build/outputs/androidTest-results/connected/**/*.xml", recursive=True):
               root = ET.parse(path).getroot()
               print(f"{path}: tests={root.get('tests')} failures={root.get('failures')} errors={root.get('errors')}")
               for case in root.iter("testcase"):
@@ -227,5 +240,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: device-test-report-api${{ matrix.api-level }}
-          path: core/storage/build/reports/androidTests
+          path: |
+            core/storage/build/reports/androidTests
+            app/build/reports/androidTests
           if-no-files-found: ignore

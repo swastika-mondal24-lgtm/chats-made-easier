@@ -19,13 +19,30 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ChatsMadeEasier">
 
-        <!-- exported="true" only because the launcher must be able to start it. -->
+        <!--
+            exported="true" because the launcher and the share sheet must be able
+            to start it. Any app can therefore send it an intent: ShareIntake
+            checks every share (one content:// stream only) and the import checks
+            the real bytes, so the declared types below are only a hint.
+            singleTop: a second share reaches the open window (onNewIntent),
+            where the app asks before replacing an open chat.
+        -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- WhatsApp shares exports as text/plain (.txt) or application/zip (.zip). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
     </application>

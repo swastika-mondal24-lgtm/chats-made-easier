@@ -91,10 +91,12 @@ domain. A restored phone therefore starts with no chats, by design.
 
 ## Screen and clipboard
 
-- `FLAG_SECURE` on chat screens hides them from screenshots and the
-  recent-apps preview (the user can turn this off).
-- Copying chat text is off by default. Copying a summary restores real names
-  only if the user asks.
+- `FLAG_SECURE` on every screen (set before the first frame) hides the app
+  from screenshots, screen recording and the recent-apps preview. Step 9a has
+  no switch to turn it off; one may come with a clear warning later.
+- Chat text is not selectable, so it cannot be copied. Links in messages are
+  never made clickable (a message could carry a malicious link). Copying a
+  summary restores real names only if the user asks (later phase).
 
 ## Deletion
 
@@ -182,6 +184,30 @@ Implemented in `:core:ingestion`; design in [ADR 0012](adr/0012-import-pipeline.
   except through an opt-in API meant for encrypted storage (step 8).
 - **No names in reports.** Archive entry names (chat titles) and file names are
   never put into results, summaries or errors.
+
+## Review and temporary viewing (Phase 1, step 9a)
+
+Design in [ADR 0014](adr/0014-display-and-analysis-pathways.md).
+
+- **Two pathways.** What the person sees (`LocalDisplay`: originals, tag
+  values, the dictionary) is a separate type from what analysis may read
+  (`VerifiedConversation`). Nothing converts one into the other.
+- **Originals in memory only**, up to 16 million characters, for this
+  session. Never in a Bundle, saved state, log or file. Beyond the budget the
+  original view says it is unavailable.
+- **Secrets stay covered.** Passwords, codes, card, bank and ID numbers are
+  drawn as dots in the original view and never shown by "Show names and
+  details"; each is shown only when tapped. A message the scanner thinks holds
+  an unmasked secret is covered whole until tapped.
+- **Review decisions are bounded.** "Not private" is refused for blocked
+  findings and for known values; every decision is counted; the whole chat is
+  re-scanned before it is marked checked.
+- **Short life.** The chat is discarded after 5 minutes in the background, on
+  "Close chat", on a new import, and when Android kills the app. After a
+  restart the app says the chat was closed instead of silently showing home.
+- **Shares are checked first.** One `content://` file only; `file://`, several
+  files or a share without a file are refused before any byte is read. The
+  real bytes decide the format, not the declared MIME type.
 
 ## Known limits
 

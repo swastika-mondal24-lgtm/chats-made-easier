@@ -131,6 +131,20 @@ class PrivacySession(
     /** A snapshot of alias to real value, for on-screen restoration or encrypted storage. */
     fun tagMap(): TagMap = registry.snapshot()
 
+    /**
+     * Step 9 review: the person asked to mask [value], which the engine missed
+     * and the residual scanner flagged. Goes through the same registry and
+     * canonical keys as automatic masking, so the same value always gets the
+     * same alias (a phone written two ways is still one PHONE_n), and it is
+     * added to the tag map so later scans treat it as a known value.
+     */
+    fun redact(type: PiiType, value: String): Alias {
+        require(value.isNotBlank()) { "nothing to redact" }
+        val folded = DetectionText.of(value).folded
+        val key = Canonicalizer.key(type, folded).ifEmpty { folded }
+        return registry.aliasFor(type, key, value)
+    }
+
     private fun aliasForSender(sender: String, reasons: MutableSet<ReviewReason>): Alias {
         val key = participants.keyForSender(sender) ?: run {
             participants = participants.withParticipant(sender)

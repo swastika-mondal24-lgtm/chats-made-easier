@@ -28,6 +28,8 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // Runs the Compose UI tests in src/androidTest on a device or emulator.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -64,9 +66,11 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
-    // Encrypted saved-chat storage (step 8). Packaged now so CI checks the real
+    // Step 9a: the import pipeline and review session (pure Kotlin modules).
+    implementation(project(":core:ingestion"))
+    // Encrypted saved-chat storage (step 8). Packaged so CI checks the real
     // release APK (permissions, 16 KB alignment of SQLCipher's native library);
-    // no screen uses it until step 9.
+    // step 9a never opens it, saving arrives in 9b.
     implementation(project(":core:storage"))
 
     implementation(libs.androidx.activity.compose)
@@ -74,9 +78,22 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Layout inspector and previews; only in debug builds, never shipped.
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+
+    // On-device UI tests (Compose test rule); never shipped.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.junit)
+    // Hosts composables in tests; debug-only, so never in the release APK.
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

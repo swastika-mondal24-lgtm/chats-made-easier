@@ -1,6 +1,283 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Every word the app shows. Plain language: no "PII", "regex", "tag map" or
+    "residual". Counts use plurals so "1 message" and "2 messages" both read right.
+-->
 <resources>
     <string name="app_name">Chats Made Easier</string>
-    <string name="hello_title">Chats Made Easier</string>
-    <string name="hello_body">Phase 0 build. Nothing to analyse yet.</string>
+
+    <!-- Common -->
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="on_device">On device</string>
+    <string name="nothing_saved">Nothing has been saved.</string>
+    <string name="open_export">Open chat export</string>
+    <string name="back_home">Back to start</string>
+
+    <!-- Home -->
+    <string name="home_kicker">Private by design</string>
+    <string name="home_title">Make sense of your chats.</string>
+    <string name="home_body">Import a WhatsApp conversation. Check what is private before anything else happens.</string>
+    <string name="home_privacy_title">Stays on this phone</string>
+    <string name="home_privacy_body">The app has no internet access. Your chat is read here, in memory, and nothing is saved in this version.</string>
+    <string name="home_how_title">How to export a chat</string>
+    <string name="home_how_1">Open the chat in WhatsApp and tap the menu (⋮).</string>
+    <string name="home_how_2">Choose More, then Export chat. “Without media” is faster.</string>
+    <string name="home_how_3">Pick Chats Made Easier from the share list. Or save the file and tap Open chat export here.</string>
+    <string name="home_formats">Works with WhatsApp .txt exports and .zip archives from Android and iPhone.</string>
+
+    <!-- Import progress -->
+    <string name="import_title">Preparing your chat</string>
+    <string name="import_body">Checking the file and replacing names and contact details with tags.</string>
+    <string name="import_kicker">Import</string>
+    <string name="stage_opening">Opening the file</string>
+    <string name="stage_reading">Reading messages</string>
+    <string name="stage_masking">Hiding names and details</string>
+    <string name="stage_checking">Privacy check</string>
+    <string name="stage_done">Done</string>
+    <string name="stage_active">In progress</string>
+    <string name="stage_next">Next</string>
+    <plurals name="import_lines">
+        <item quantity="one">%1$d line processed</item>
+        <item quantity="other">%1$d lines processed</item>
+    </plurals>
+    <string name="cancel_import">Cancel import</string>
+    <string name="cancelling">Cancelling…</string>
+
+    <!-- Questions -->
+    <string name="question_kicker">One question</string>
+    <string name="date_order_title">How are dates written in this chat?</string>
+    <string name="date_order_body">Every date in the file could be read two ways. Pick the one that matches the chat.</string>
+    <string name="date_order_day_first">Day first</string>
+    <string name="date_order_month_first">Month first</string>
+    <string name="date_order_range">%1$s to %2$s</string>
+    <string name="transcript_title">This archive has more than one chat</string>
+    <string name="transcript_body">Choose which one to open. Chats are shown by size and dates only.</string>
+    <plurals name="transcript_messages">
+        <item quantity="one">%1$d message</item>
+        <item quantity="other">%1$d messages</item>
+    </plurals>
+    <string name="unknown_dates">Dates unknown</string>
+
+    <!-- Report -->
+    <string name="report_kicker">Import result</string>
+    <string name="report_title_review">Your chat is ready for review</string>
+    <string name="report_title_ready">Your chat is ready</string>
+    <string name="report_recognised">Recognised messages</string>
+    <string name="report_people">People</string>
+    <string name="report_unreadable">Lines that could not be read</string>
+    <string name="report_masked_values">Names and details hidden</string>
+    <plurals name="report_attention">
+        <item quantity="one">%1$d message needs attention</item>
+        <item quantity="other">%1$d messages need attention</item>
+    </plurals>
+    <string name="report_attention_detail">Blocked: %1$d · To check: %2$d</string>
+    <string name="report_attention_body">Review them before this chat can be used for anything else. You can hide the private part, or leave the message out.</string>
+    <string name="report_all_clear">Every message passed the privacy check.</string>
+    <string name="report_partial">Some lines could not be read as messages. They are not part of this chat.</string>
+    <plurals name="report_review_button">
+        <item quantity="one">Review %1$d message</item>
+        <item quantity="other">Review %1$d messages</item>
+    </plurals>
+    <string name="view_conversation">View conversation</string>
+    <string name="privacy_insights">Privacy insights</string>
+    <string name="close_chat">Close chat</string>
+
+    <!-- Review -->
+    <string name="review_title">Privacy review</string>
+    <string name="review_progress">%1$d of %2$d</string>
+    <string name="review_blocked">Blocked</string>
+    <string name="review_needs_check">Needs review</string>
+    <string name="review_original">Original message</string>
+    <string name="review_masked">What the app keeps for analysis</string>
+    <string name="review_secret_hidden">Hidden because it may be a password, card or ID number.</string>
+    <string name="review_show">Show</string>
+    <string name="review_mask">Hide this value</string>
+    <plurals name="review_mask_everywhere">
+        <item quantity="one">Hide it here and in %1$d other message</item>
+        <item quantity="other">Hide it here and in %1$d other messages</item>
+    </plurals>
+    <string name="review_not_sensitive">This is not private</string>
+    <string name="review_not_sensitive_note">Only for names, places and plain numbers flagged by mistake. Your choice is counted and checked again.</string>
+    <string name="review_leave_out">Leave this message out</string>
+    <string name="review_leave_out_note">It stays readable on your screen, but nothing else will use it.</string>
+    <string name="review_confirm_flag">The tags look right</string>
+    <string name="review_blocked_note">Blocked items cannot be marked as not private.</string>
+    <string name="review_rechecked_note">Every change is checked again, and the whole chat is checked once more when you finish.</string>
+    <string name="review_undo">Undo</string>
+    <string name="review_previous">Previous</string>
+    <string name="review_next">Next</string>
+    <plurals name="review_leave_out_all">
+        <item quantity="one">Leave out the remaining message</item>
+        <item quantity="other">Leave out all %1$d remaining messages</item>
+    </plurals>
+    <string name="review_leave_out_all_title">Leave out these messages?</string>
+    <plurals name="review_leave_out_all_body">
+        <item quantity="one">%1$d message will not be used for anything. It stays readable on your screen. You can undo this.</item>
+        <item quantity="other">%1$d messages will not be used for anything. They stay readable on your screen. Large gaps can make the chat harder to understand. You can undo this.</item>
+    </plurals>
+    <string name="review_finish">Finish review</string>
+    <string name="review_done_title">All messages have a decision</string>
+    <string name="review_done_body">Finish to check the whole chat once more.</string>
+    <string name="review_engine_flag">The app changed this message in a way you should check.</string>
+    <string name="flag_ambiguous_name">A name here could belong to more than one person, so it got its own tag.</string>
+    <string name="flag_placeholder">The message already contained text that looks like one of the app\'s tags.</string>
+    <string name="flag_new_participant">This person was not in the list of people when the chat was read.</string>
+
+    <!-- Finding reasons and categories -->
+    <string name="cat_phone">Possible phone number</string>
+    <string name="cat_card">Possible card number</string>
+    <string name="cat_government_id">Possible ID number</string>
+    <string name="cat_bank">Possible bank detail</string>
+    <string name="cat_credential">Possible password or code</string>
+    <string name="cat_email">Possible email address</string>
+    <string name="cat_payment">Possible payment ID</string>
+    <string name="cat_url">Private-looking link</string>
+    <string name="cat_location">Possible location</string>
+    <string name="cat_name">Possible name</string>
+    <string name="cat_address">Possible address</string>
+    <string name="cat_number">Long number</string>
+    <string name="cat_placeholder">Text that imitates a tag</string>
+    <string name="cat_unscannable">Message could not be checked</string>
+    <string name="why_known_value">This value was hidden elsewhere in the chat but appears here unhidden.</string>
+    <string name="why_name">Looks like a person\'s name.</string>
+    <string name="why_phone">Looks like a phone number.</string>
+    <string name="why_number_words">Looks like a number written in words.</string>
+    <string name="why_split">Looks like a number split across messages.</string>
+    <string name="why_digits">A long number in a context where it may be private.</string>
+    <string name="why_card">Has the shape of a card or Aadhaar number.</string>
+    <string name="why_email">Looks like an email address, possibly disguised.</string>
+    <string name="why_payment">Looks like a payment ID.</string>
+    <string name="why_id">Has the shape of an ID, PAN, IFSC or vehicle number.</string>
+    <string name="why_secret">Looks like a password, key or one-time code.</string>
+    <string name="why_link">This link may give access to something private.</string>
+    <string name="why_placeholder">Looks like one of the app\'s tags, but the app did not put it there.</string>
+    <string name="why_too_long">The message is too long or too complex to check safely.</string>
+
+    <!-- Conversation -->
+    <string name="conversation_title">Conversation</string>
+    <string name="conversation_kicker_temporary">Temporary · %1$s</string>
+    <plurals name="conversation_count">
+        <item quantity="one">%1$d message</item>
+        <item quantity="other">%1$d messages</item>
+    </plurals>
+    <string name="mode_original">Original</string>
+    <string name="mode_masked">Masked</string>
+    <string name="mode_compare">Compare</string>
+    <string name="original_unavailable">The original text is not available for this chat (it was too large to keep in memory). The masked view still works.</string>
+    <string name="local_only_title">Only on your screen</string>
+    <string name="local_only_body">The original text is shown to you here. Anything else the app does uses the masked version.</string>
+    <string name="masked_note">This is what the app may use: names and details replaced by tags. Tap a tag to see what it stands for.</string>
+    <string name="status_checked">Privacy checks completed</string>
+    <plurals name="status_open">
+        <item quantity="one">%1$d message still needs review</item>
+        <item quantity="other">%1$d messages still need review</item>
+    </plurals>
+    <string name="reveal_all">Show names and details</string>
+    <string name="hide_all">Show tags</string>
+    <string name="covered_message">May contain a password, card or ID number.</string>
+    <string name="excluded_label">Left out of analysis</string>
+    <string name="system_sender">Chat notice</string>
+    <string name="compare_original">Original</string>
+    <string name="compare_masked">Masked</string>
+    <string name="media_omitted">Media not included in the export</string>
+    <string name="message_deleted">This message was deleted</string>
+    <string name="masking_dictionary">Masking dictionary</string>
+    <string name="review_remaining_button">Continue review</string>
+
+    <!-- Alias detail -->
+    <string name="alias_detail_secret">This value is hidden by default because it may be a password, card or ID number.</string>
+    <string name="alias_show_value">Show value</string>
+    <string name="alias_hide_value">Hide value</string>
+    <string name="alias_display_only">Showing a value never changes what the app uses.</string>
+    <string name="alias_unknown">The value behind this tag is not available.</string>
+
+    <!-- Kinds -->
+    <string name="kind_name">Name</string>
+    <string name="kind_phone">Phone number</string>
+    <string name="kind_email">Email address</string>
+    <string name="kind_link">Link</string>
+    <string name="kind_payment_id">Payment ID</string>
+    <string name="kind_address">Address</string>
+    <string name="kind_location">Location</string>
+    <string name="kind_date">Date of birth</string>
+    <string name="kind_card">Card detail</string>
+    <string name="kind_bank">Bank detail</string>
+    <string name="kind_government_id">ID number</string>
+    <string name="kind_credential">Password or code</string>
+    <string name="kind_handle">Social handle</string>
+    <string name="kind_vehicle">Vehicle number</string>
+    <string name="kind_amount">Amount</string>
+    <string name="kind_number">Number</string>
+
+    <!-- Dictionary and insights -->
+    <string name="dictionary_title">Masking dictionary</string>
+    <string name="dictionary_search">Search names, tags or kinds</string>
+    <string name="dictionary_empty">Nothing matches.</string>
+    <plurals name="dictionary_occurrences">
+        <item quantity="one">%1$s · %2$d time</item>
+        <item quantity="other">%1$s · %2$d times</item>
+    </plurals>
+    <string name="insights_title">Privacy insights</string>
+    <string name="insights_kicker">What was protected</string>
+    <string name="insights_total">Tags in the masked chat</string>
+    <plurals name="insights_distinct">
+        <item quantity="one">%1$d different value</item>
+        <item quantity="other">%1$d different values</item>
+    </plurals>
+    <string name="insights_review_title">Your review</string>
+    <string name="insights_masked">Hidden by you</string>
+    <string name="insights_excluded">Left out</string>
+    <string name="insights_not_sensitive">Marked not private</string>
+    <string name="insights_confirmed">Tags confirmed</string>
+    <string name="insights_open">Still to review</string>
+
+    <!-- Problems -->
+    <string name="problem_title_unsupported">This file can\'t be opened</string>
+    <string name="problem_title_failed">Something went wrong</string>
+    <string name="problem_title_share">That share can\'t be used</string>
+    <string name="problem_title_expired">The chat was closed</string>
+    <string name="problem_title_restarted">The chat was closed</string>
+    <string name="problem_expired">The app was in the background for a while, so the chat was cleared from memory. Share it again to continue.</string>
+    <string name="problem_restarted">Android closed the app while a chat was open. Nothing was kept. Share the chat again to continue.</string>
+    <string name="problem_share_multiple">Share one chat at a time.</string>
+    <string name="problem_share_no_file">No file came with this share. In WhatsApp, use Export chat and pick this app.</string>
+    <string name="problem_share_location">This file was shared in a way the app does not accept. Save it and use Open chat export instead.</string>
+    <string name="problem_empty">The file is empty.</string>
+    <string name="problem_not_export">This does not look like a WhatsApp chat export.</string>
+    <string name="problem_structure">Only a few lines look like chat messages, so this is probably not a chat export.</string>
+    <string name="problem_year_first">Dates in this chat start with the year. That format is not supported yet.</string>
+    <string name="problem_conflicting_dates">The dates in this file contradict each other, so they cannot be read safely.</string>
+    <string name="problem_not_text">This is not a text file (for example a PDF or a photo).</string>
+    <string name="problem_encoding">The text uses an encoding the app cannot read.</string>
+    <string name="problem_malformed">The file contains damaged text. To be safe, it was not opened.</string>
+    <string name="problem_too_large">The chat is too large for this phone to open safely. Try exporting without media.</string>
+    <string name="problem_archive_limit">The archive is too large or has too many files. Try exporting without media.</string>
+    <string name="problem_suspicious_archive">The archive contains unusual file names, so it was not opened.</string>
+    <string name="problem_unreadable_archive">The archive is damaged, protected or in an unsupported format.</string>
+    <string name="problem_no_transcript">The archive does not contain a chat.</string>
+    <string name="problem_transcript_gone">The chosen chat is no longer in the archive. Open it again.</string>
+    <string name="problem_io">The file could not be read. The sharing app may have closed it. Share it again.</string>
+    <string name="problem_changed">The file changed while it was being read. Nothing was kept. Try again.</string>
+    <string name="problem_masking">A message could not be processed safely, so the import stopped. Nothing was kept.</string>
+    <string name="problem_internal">Nothing was kept. Please try again.</string>
+    <string name="open_another">Open another file</string>
+
+    <!-- Notices and dialogs -->
+    <string name="notice_cancelled">Import cancelled. Nothing was kept.</string>
+    <plurals name="notice_still_open">
+        <item quantity="one">The final check found %1$d message that still needs a decision.</item>
+        <item quantity="other">The final check found %1$d messages that still need a decision.</item>
+    </plurals>
+    <string name="notice_refreshed">The review changed. The latest version is shown.</string>
+    <string name="notice_cannot_mask">This part cannot be hidden. Leave the message out instead.</string>
+    <string name="notice_not_allowed">This kind of item must be hidden or left out.</string>
+    <string name="notice_undone">Undone.</string>
+    <string name="notice_checks_completed">Privacy checks completed.</string>
+    <string name="replace_title">Open the new chat?</string>
+    <string name="replace_body">The chat that is open now will be closed and cleared from memory.</string>
+    <string name="replace_confirm">Open new chat</string>
+    <string name="close_title">Close this chat?</string>
+    <string name="close_body">It will be cleared from memory. Nothing was saved, so you would need to share it again.</string>
 </resources>

@@ -259,12 +259,32 @@ class ImportPipeline internal constructor(
         var session: PrivacySession? = null
         var senders: Set<String> = emptySet()
         val masked = ArrayList<MaskOutcome.Masked>()
+        // Display-only originals (step 9): kept in memory when asked, within a budget.
+        var originals: HashMap<Long, String>? = if (options.keepOriginals) HashMap() else null
+        var originalChars = 0L
+        val secretRanges = HashMap<Long, List<IntRange>>()
         val outcome = WhatsAppParser.parse(
             openText = openText,
             sink = { raw ->
-                // The RawMessage lives only for this call.
+                // The RawMessage itself lives only for this call; only its text may be kept for display.
                 when (val o = mask(session!!, raw)) {
-                    is MaskOutcome.Masked -> masked += o
+                    is MaskOutcome.Masked -> {
+                        masked += o
+                        originals?.let { kept ->
+                            originalChars += raw.text.length
+                            if (originalChars > limits.maxOriginalChars) {
+                                originals = null
+                            } else {
+                                kept[raw.sequence] = raw.text
+                                val secrets = o.spans.filter { LocalDisplay.riskOf(it.type) == DisplayRisk.SECRET }
+                                if (secrets.isNotEmpty()) {
+                                    secretRanges[raw.sequence] =
+                                        secrets.map { it.start until it.end }
+                                }
+                            }
+                        }
+                    }
+
                     is MaskOutcome.Failed -> throw MaskingAborted()
                 }
             },
@@ -357,17 +377,33 @@ class ImportPipeline internal constructor(
             }
         }.orEmpty()
         val sha = digests[0]
+        val display = LocalDisplay(originals, if (originals == null) emptyMap() else secretRanges, tagMap)
         return if (passed == messages.size) {
             ImportResult.Ready(
                 VerifiedConversation(chatId, messages, 0, sha, versions, counts, aliasDigests, options.continuation),
                 summary,
-                vault
+                vault,
+                display
             )
         } else {
+            val context = ReviewContext(
+                activeSession,
+                senders,
+                scanLimits,
+                masked.associate { m ->
+                    m.message.sequence to m.spans.map { AliasSpan(it.alias, it.outputStart, it.outputEnd) }
+                },
+                results,
+                masked.filter { it.reviewReasons.isNotEmpty() }.associate { it.message.sequence to it.reviewReasons },
+                display
+            )
             ImportResult.ReviewRequired(
-                PendingReview(chatId, messages, findings, sha, versions, counts, aliasDigests, options.continuation),
+                PendingReview(
+                    chatId, messages, findings, sha, versions, counts, aliasDigests, options.continuation, context
+                ),
                 summary,
-                vault
+                vault,
+                display
             )
         }
     }
