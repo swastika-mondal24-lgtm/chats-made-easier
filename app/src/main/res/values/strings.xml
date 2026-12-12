@@ -397,7 +397,7 @@
     <string name="stats_links">Links</string>
     <string name="stats_per_member">Who writes</string>
     <string name="stats_member_share">%1$d · %2$d%%</string>
-    <string name="stats_member_details">%1$s words a message · started %2$d conversations · %3$d media</string>
+    <string name="stats_member_details">%1$s words a message · conversations started: %2$d · media: %3$d</string>
     <string name="stats_reply">usually answered within %1$s (rough in groups)</string>
     <string name="stats_activity">When</string>
     <string name="stats_by_hour">By hour of the day</string>
@@ -437,7 +437,7 @@
         <item quantity="one">%1$d message found, newest first</item>
         <item quantity="other">%1$d messages found, newest first</item>
     </plurals>
-    <string name="search_count_capped">Showing the newest %1$d of %2$d messages. Add words or filters to narrow it down.</string>
+    <string name="search_count_capped">Too many to show them all (total: %2$d). The newest %1$d are below; add words or filters to narrow it down.</string>
     <string name="find_all">All</string>
     <string name="find_links">Links</string>
     <string name="find_media">Media</string>
