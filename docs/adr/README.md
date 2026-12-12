@@ -25,3 +25,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0013](0013-encrypted-storage.md) | Encrypted storage: Room 3 on SQLCipher, Keystore-wrapped key, fail closed | Accepted |
 | [0014](0014-display-and-analysis-pathways.md) | Keep a display pathway beside the analysis pathway; only a full re-check verifies | Accepted |
 | [0015](0015-saved-chats-and-member-names.md) | Choose the destination before import; save only checked chats; keep member names for the screen | Accepted |
+| [0016](0016-on-phone-speed-test.md) | Measure speed on the phone with a debug-only speed test in its own store | Accepted |

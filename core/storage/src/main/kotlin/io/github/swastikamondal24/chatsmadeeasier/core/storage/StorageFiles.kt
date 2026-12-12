@@ -25,8 +25,14 @@ open class StorageFiles(val directory: File) {
     private val envelopeTemp: File get() = File(directory, "dek.envelope.tmp")
     val resetMarker: File get() = File(directory, "reset.marker")
 
-    /** The database and its sidecar files. */
-    fun databaseFiles(): List<File> = listOf("", "-journal", "-wal", "-shm").map { File(directory, DATABASE_NAME + it) }
+    /**
+     * The database and its sidecar files. ".lck" is the lock file Room 3's
+     * driver creates beside the database (found by the step 10 speed test: it
+     * survived "delete all"). It holds no chat data, but a complete delete
+     * leaves nothing behind.
+     */
+    fun databaseFiles(): List<File> =
+        listOf("", "-journal", "-wal", "-shm", ".lck").map { File(directory, DATABASE_NAME + it) }
 
     open fun databaseExists(): Boolean = database.exists()
 

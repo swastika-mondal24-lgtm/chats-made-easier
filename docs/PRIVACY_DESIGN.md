@@ -225,6 +225,17 @@ Design in [ADR 0015](adr/0015-saved-chats-and-member-names.md).
 - **Deleting** removes a chat with its names and digests; "Delete all" removes
   every chat and the key, after the person types DELETE.
 
+## Speed test (Phase 1, step 10, debug builds only)
+
+Design in [ADR 0016](adr/0016-on-phone-speed-test.md).
+
+- Uses only chats it generates itself; never reads an export or a saved chat.
+- Writes to its own encrypted store with its own key, and deletes both at the
+  end of every run, including after a failure.
+- Results stay on the phone; the person copies them by hand. No logging,
+  analytics or network.
+- Not present in release builds (checked in CI).
+
 ## Known limits
 
 - Masking is pattern- and dictionary-based. Names that are not participants or

@@ -197,7 +197,7 @@ class KeyLifecycle(
         // remove leftovers of an interrupted creation instead of reusing them.
         protector.aliases().forEach { protector.delete(it) }
 
-        val alias = KeyProtector.ALIAS_PREFIX + hex(randomBytes(8))
+        val alias = protector.aliasPrefix + hex(randomBytes(8))
         val backing = protector.create(alias, policy.preferStrongBox)
         if (!policy.accepts(backing)) {
             protector.delete(alias)

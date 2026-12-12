@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug builds only: the speed test's launcher label (step 10). -->
+    <string name="speed_test_label" translatable="false">CME speed test</string>
+</resources>
