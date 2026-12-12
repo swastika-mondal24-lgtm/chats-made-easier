@@ -50,7 +50,10 @@ room3 {
 }
 
 dependencies {
-    implementation(project(":core:model"))
+    // `api`: the store's public functions take VerifiedConversation, AliasContinuation
+    // and ImportOptions from :core:ingestion, and model types from :core:model.
+    api(project(":core:model"))
+    api(project(":core:ingestion"))
 
     implementation(libs.androidx.room3.runtime)
     ksp(libs.androidx.room3.compiler)

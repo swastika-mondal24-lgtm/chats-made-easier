@@ -19,15 +19,37 @@ import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
  *
  * Not thread-safe: one registry per import, used from one coroutine.
  */
-class IdentityRegistry {
+class IdentityRegistry(
+    /**
+     * Re-import of a saved chat (step 8b): looks up the alias this identity had
+     * before, without the registry ever seeing stored real values. The store
+     * keeps only keyed digests; the caller turns (type, key) into a digest and
+     * looks it up. Null for a new chat.
+     */
+    private val previousAlias: ((PiiType, String) -> Alias?)? = null,
+    /** Every alias the saved chat already uses, so new identities get new numbers. */
+    reserved: Collection<Alias> = emptyList()
+) {
     private val aliasByKey = HashMap<String, Alias>()
     private val lastNumber = HashMap<String, Int>()
     private val entries = LinkedHashMap<Alias, TagEntry>()
+
+    init {
+        for (alias in reserved) lastNumber[alias.category] = maxOf(lastNumber[alias.category] ?: 0, alias.number)
+    }
 
     /** The alias for this identity, creating one if needed. [display] is how it first appeared, for showing on screen. */
     fun aliasFor(type: PiiType, key: String, display: String): Alias {
         val mapKey = "${type.name}\u0000$key"
         aliasByKey[mapKey]?.let { return it }
+        previousAlias?.invoke(type, key)
+            ?.takeIf { it.category == type.prefix && it !in entries }
+            ?.let { alias ->
+                aliasByKey[mapKey] = alias
+                entries[alias] = TagEntry(type, key, display)
+                lastNumber[type.prefix] = maxOf(lastNumber[type.prefix] ?: 0, alias.number)
+                return alias
+            }
         val number = (lastNumber[type.prefix] ?: 0) + 1
         check(number <= MAX_NUMBER) { "too many ${type.prefix} aliases in one chat" }
         lastNumber[type.prefix] = number

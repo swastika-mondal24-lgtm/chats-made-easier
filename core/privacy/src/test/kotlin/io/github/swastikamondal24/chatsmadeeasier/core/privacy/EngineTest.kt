@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.privacy
 
+import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.model.MessageKind
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ParseStatus
@@ -143,6 +144,25 @@ class EngineTest {
             registry = IdentityRegistry.restore(first.tagMap())
         )
         assertEquals("PERSON_1 and PERSON_2", restored.mask("Kabir and Asha"))
+    }
+
+    @Test
+    fun `registry reuses a previous alias by lookup and numbers newcomers after reserved ones`() {
+        val previous = mapOf("kabir" to Alias("PERSON_7"))
+        val registry = IdentityRegistry(
+            previousAlias = { type, key -> if (type == PiiType.PERSON) previous[key.substringBefore(' ')] else null },
+            reserved = listOf(Alias("PERSON_7"), Alias("PERSON_9"))
+        )
+        assertEquals(Alias("PERSON_7"), registry.aliasFor(PiiType.PERSON, "kabir", "Kabir"))
+        assertEquals(Alias("PERSON_10"), registry.aliasFor(PiiType.PERSON, "asha", "Asha"))
+        // A lookup answer of the wrong category is ignored.
+        val wrong = IdentityRegistry(previousAlias = { _, _ -> Alias("PHONE_1") })
+        assertEquals(Alias("PERSON_1"), wrong.aliasFor(PiiType.PERSON, "asha", "Asha"))
+        // The same alias is never handed to two different identities.
+        val twice =
+            IdentityRegistry(previousAlias = { _, _ -> Alias("PERSON_3") }, reserved = listOf(Alias("PERSON_3")))
+        assertEquals(Alias("PERSON_3"), twice.aliasFor(PiiType.PERSON, "asha", "Asha"))
+        assertEquals(Alias("PERSON_4"), twice.aliasFor(PiiType.PERSON, "ravi", "Ravi"))
     }
 
     @Test

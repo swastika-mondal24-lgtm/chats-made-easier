@@ -70,6 +70,7 @@ Implemented in step 8a (ADR 0013).
 | Aliases (PERSON_1), and keyed digests of real identities (HMAC with a per-chat secret) so a re-import keeps the same aliases | The real values behind those digests |
 | Counts of residual findings by category and severity | The matched text or its position |
 | Tool versions (parser, engine, scanner) | Anything from an "Analyse once" chat |
+| Keyed digests of each message (HMAC with the chat's secret) to line up re-imports, and of each imported file's SHA-256 to recognise the same file | Plain hashes that could be checked against guessed text, or the file's name |
 
 Words for the app to use: "encrypted local storage for conversations that
 passed our privacy checks". Not "anonymous", and not "unreadable in every
@@ -100,7 +101,8 @@ domain. A restored phone therefore starts with no chats, by design.
 | Action | Effect |
 | --- | --- |
 | Cancel or fail an import | Nothing is committed; app-controlled temporary data is cleared |
-| Delete a chat | Its rows in every table are deleted in one statement (foreign keys cascade), with `secure_delete` on. Best effort: not cryptographic erasure, because one key protects the whole database |
+| Delete a chat | Its rows in every table are deleted in one statement (foreign keys cascade), with `secure_delete` on, then the write-ahead log is checkpointed so deleted pages do not stay in it. Best effort: not cryptographic erasure, because one key protects the whole database |
+| Replace a saved chat with a new export | Its messages, participants, batches and finding counts are deleted and the new export written in one transaction |
 | Delete everything | Keystore keys destroyed first, then the wrapped key and all database files; resumes after a crash |
 | App start after a crash | Leftover temporary files from an interrupted import are removed |
 

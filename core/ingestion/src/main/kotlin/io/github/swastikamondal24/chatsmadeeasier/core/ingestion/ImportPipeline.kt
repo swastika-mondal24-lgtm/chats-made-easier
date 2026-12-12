@@ -10,6 +10,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.parser.ParseOutcome
 import io.github.swastikamondal24.chatsmadeeasier.core.parser.ProgressListener
 import io.github.swastikamondal24.chatsmadeeasier.core.parser.UnsupportedReason
 import io.github.swastikamondal24.chatsmadeeasier.core.parser.WhatsAppParser
+import io.github.swastikamondal24.chatsmadeeasier.core.privacy.IdentityRegistry
 import io.github.swastikamondal24.chatsmadeeasier.core.privacy.MaskOutcome
 import io.github.swastikamondal24.chatsmadeeasier.core.privacy.ParticipantDirectory
 import io.github.swastikamondal24.chatsmadeeasier.core.privacy.PrivacySession
@@ -69,6 +70,21 @@ class ImportPipeline internal constructor(
 ) {
     constructor(limits: ImportLimits = ImportLimits(), scanLimits: ScanLimits = ScanLimits()) :
         this(limits, scanLimits, { session, raw -> session.mask(raw, WhatsAppParser.PARSER_VERSION) })
+
+    companion object {
+        /** Versions of parser, masking engine and scanner in this build. Stored chats verified with older ones need re-checking. */
+        val CURRENT_VERSIONS =
+            ToolVersions(
+                WhatsAppParser.PARSER_VERSION,
+                PrivacySession.ENGINE_VERSION,
+                ResidualPiiScanner.SCANNER_VERSION
+            )
+
+        private fun sha256(): MessageDigest = MessageDigest.getInstance("SHA-256")
+
+        internal fun idOf(bytes: ByteArray): String =
+            sha256().digest(bytes).take(8).joinToString("") { "%02x".format(it) }
+    }
 
     private class Cancelled : Exception(null, null, false, false)
     private class MaskingAborted : Exception(null, null, false, false)
@@ -261,7 +277,13 @@ class ImportPipeline internal constructor(
             checkCancelled = check,
             onSendersKnown = { known ->
                 senders = known
-                session = PrivacySession(chatId, ParticipantDirectory.build(known))
+                val continuation = options.continuation
+                val registry = if (continuation == null) {
+                    IdentityRegistry()
+                } else {
+                    IdentityRegistry({ type, key -> continuation.previousAlias(type.name, key) }, continuation.reserved)
+                }
+                session = PrivacySession(chatId, ParticipantDirectory.build(known), registry = registry)
             }
         )
         val report = when (outcome) {
@@ -318,10 +340,35 @@ class ImportPipeline internal constructor(
         )
         val vault =
             IdentityVault(tagMap.entries.mapValues { (alias, e) -> IdentityEntry(alias, e.type.name, e.display) })
+        val versions =
+            ToolVersions(
+                WhatsAppParser.PARSER_VERSION,
+                PrivacySession.ENGINE_VERSION,
+                ResidualPiiScanner.SCANNER_VERSION
+            )
+        val counts = results.values.flatMap { it.findings }
+            .groupingBy { it.category.name to it.severity.name }
+            .eachCount()
+            .map { (k, n) -> FindingCount(k.first, k.second, n) }
+            .sortedWith(compareBy({ it.category }, { it.severity }))
+        val aliasDigests = options.continuation?.let { c ->
+            tagMap.entries.map { (alias, e) ->
+                AliasDigest(alias, e.type.name, c.digest(e.type.name, e.key), AliasContinuation.CANONICAL_VERSION)
+            }
+        }.orEmpty()
+        val sha = digests[0]
         return if (passed == messages.size) {
-            ImportResult.Ready(VerifiedConversation(chatId, messages, 0), summary, vault)
+            ImportResult.Ready(
+                VerifiedConversation(chatId, messages, 0, sha, versions, counts, aliasDigests, options.continuation),
+                summary,
+                vault
+            )
         } else {
-            ImportResult.ReviewRequired(PendingReview(chatId, messages, findings), summary, vault)
+            ImportResult.ReviewRequired(
+                PendingReview(chatId, messages, findings, sha, versions, counts, aliasDigests, options.continuation),
+                summary,
+                vault
+            )
         }
     }
 
@@ -367,12 +414,6 @@ class ImportPipeline internal constructor(
         override fun read(): Int = super.read().also { if (it >= 0) add(1) }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int = add(super.read(b, off, len))
-    }
-
-    private companion object {
-        fun sha256(): MessageDigest = MessageDigest.getInstance("SHA-256")
-
-        fun idOf(bytes: ByteArray): String = sha256().digest(bytes).take(8).joinToString("") { "%02x".format(it) }
     }
 }
 

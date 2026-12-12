@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.privacyverify
 
+import java.lang.management.ManagementFactory
 import java.util.concurrent.CancellationException
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
@@ -10,10 +11,20 @@ import org.junit.Test
 
 /** Bounds, failure handling and speed. */
 class RobustnessTest {
+    /**
+     * CPU time of this thread in ms, not wall-clock time: on a shared CI
+     * runner, Gradle runs lint and other tests in parallel, and wall-clock time
+     * then measured the machine's load instead of the scanner (a 50k-message
+     * run went over budget that way). Falls back to wall-clock time on a JVM
+     * without per-thread CPU timing.
+     */
     private fun timed(block: () -> Unit): Long {
-        val t = System.nanoTime()
+        val bean = ManagementFactory.getThreadMXBean()
+        val cpu = bean.isCurrentThreadCpuTimeSupported
+        val t = if (cpu) bean.currentThreadCpuTime else System.nanoTime()
         block()
-        return (System.nanoTime() - t) / 1_000_000
+        val end = if (cpu) bean.currentThreadCpuTime else System.nanoTime()
+        return (end - t) / 1_000_000
     }
 
     @Test fun `hostile inputs finish quickly`() {

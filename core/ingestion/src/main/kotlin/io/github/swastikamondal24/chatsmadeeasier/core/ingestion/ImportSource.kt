@@ -31,7 +31,13 @@ data class ImportOptions(
     /** The answer to [ImportResult.NeedsDateOrder]. */
     val dateOrder: DateOrder? = null,
     /** The answer to [ImportResult.NeedsTranscriptSelection]: a [TranscriptCandidate.id]. */
-    val transcriptId: String? = null
+    val transcriptId: String? = null,
+    /**
+     * Set when the result will be saved (step 8b): the saved chat's digests and
+     * secret (re-import keeps its aliases) or a fresh secret (new saved chat).
+     * Null for "Analyse once": no digests are computed.
+     */
+    val continuation: AliasContinuation? = null
 )
 
 /**

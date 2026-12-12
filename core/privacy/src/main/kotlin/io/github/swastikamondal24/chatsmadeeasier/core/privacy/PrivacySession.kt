@@ -143,6 +143,13 @@ class PrivacySession(
     override fun toString(): String = "PrivacySession(chatId=$chatId, aliases=${registry.size})"
 
     companion object {
+        /**
+         * Version of the masking rules. Raise it whenever a change could mask
+         * text differently; stored chats record it, so older ones can be marked
+         * for re-checking (step 8b).
+         */
+        const val ENGINE_VERSION = 1
+
         /** Detector order does not matter: all run, then the resolver decides. */
         val DEFAULT_DETECTORS: List<PiiDetector> = listOf(
             RuleDetector("structured", StructuredRules.ALL),
