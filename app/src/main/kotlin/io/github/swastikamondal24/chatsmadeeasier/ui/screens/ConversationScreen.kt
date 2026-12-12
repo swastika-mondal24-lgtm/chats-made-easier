@@ -144,23 +144,20 @@ fun ConversationScreen(
                 OnDeviceBadge()
             }
         }
-        Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            ScreenTitle(stringResource(R.string.conversation_title))
-            StatusBanner(session, onReview, onDictionary)
-            if (session.display.originalsAvailable) {
-                ModePicker(mode, onMode)
-            } else {
-                Muted(stringResource(R.string.original_unavailable))
-            }
+        // Only the view controls stay pinned; the title, status and explanation
+        // scroll away with the messages. On a small screen (or with large
+        // text) a pinned header left room for one line of messages (found by
+        // ImportFlowTest on the CI emulators).
+        Column(Modifier.padding(horizontal = Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            if (session.display.originalsAvailable) ModePicker(mode, onMode)
             if (mode != ViewMode.ORIGINAL) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Muted(stringResource(R.string.masked_note), Modifier.weight(1f))
-                    QuietButton(
-                        stringResource(if (view.revealAll) R.string.hide_all else R.string.reveal_all),
-                        { onRevealAll(!view.revealAll) },
-                        Modifier.testTag("reveal_all")
-                    )
-                }
+                QuietButton(
+                    stringResource(if (view.revealAll) R.string.hide_all else R.string.reveal_all),
+                    { onRevealAll(!view.revealAll) },
+                    Modifier
+                        .align(Alignment.End)
+                        .testTag("reveal_all")
+                )
             }
         }
         LazyColumn(
@@ -170,6 +167,14 @@ fun ConversationScreen(
             contentPadding = PaddingValues(horizontal = Spacing.screen, vertical = Spacing.m),
             verticalArrangement = Arrangement.spacedBy(Spacing.s)
         ) {
+            item(key = "header") {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    ScreenTitle(stringResource(R.string.conversation_title))
+                    StatusBanner(session, onReview, onDictionary)
+                    if (!session.display.originalsAvailable) Muted(stringResource(R.string.original_unavailable))
+                    if (mode != ViewMode.ORIGINAL) Muted(stringResource(R.string.masked_note))
+                }
+            }
             if (mode == ViewMode.ORIGINAL) {
                 item(key = "local_only") {
                     AppCard(accent = LocalAppColors.current.info) {
