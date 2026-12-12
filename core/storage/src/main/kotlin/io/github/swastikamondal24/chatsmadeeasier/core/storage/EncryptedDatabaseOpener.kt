@@ -44,6 +44,13 @@ internal object EncryptedDatabaseOpener {
     @Volatile
     private var cipherLoaded = false
 
+    /**
+     * The exception behind the last DATABASE_UNREADABLE, kept for tests and
+     * debugging only. Never logged or shown: SQLite messages can quote SQL.
+     */
+    @Volatile
+    internal var lastFailure: Throwable? = null
+
     /** Loads SQLCipher's native library once. False if it is missing (for example an unsupported CPU type). */
     @Synchronized
     fun loadCipher(): Boolean {
@@ -77,8 +84,9 @@ internal object EncryptedDatabaseOpener {
                 if (schema > ChatDatabase.SCHEMA_VERSION) return Result.Failed(StorageProblem.UNSUPPORTED_SCHEMA)
                 version
             }
-        } catch (_: SQLException) {
+        } catch (e: SQLException) {
             // Wrong key, damaged file, or not a database at all. The file is left untouched.
+            lastFailure = e
             return Result.Failed(StorageProblem.DATABASE_UNREADABLE)
         }
 
@@ -105,7 +113,8 @@ internal object EncryptedDatabaseOpener {
                     Result.Failed(StorageProblem.DATABASE_MISMATCH)
                 }
             }
-        } catch (_: SQLException) {
+        } catch (e: SQLException) {
+            lastFailure = e
             database.close()
             Result.Failed(StorageProblem.DATABASE_UNREADABLE)
         }

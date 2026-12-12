@@ -49,7 +49,9 @@ class EncryptedStorageTest {
     }
 
     private fun opened(result: StorageOpenResult): StorageOpenResult.Opened {
-        assertTrue("expected Opened, got $result", result is StorageOpenResult.Opened)
+        if (result !is StorageOpenResult.Opened) {
+            throw AssertionError("expected Opened, got $result", EncryptedDatabaseOpener.lastFailure)
+        }
         return result as StorageOpenResult.Opened
     }
 
