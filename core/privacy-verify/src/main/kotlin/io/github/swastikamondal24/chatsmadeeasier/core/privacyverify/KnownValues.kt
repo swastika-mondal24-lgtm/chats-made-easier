@@ -31,6 +31,17 @@ class KnownValues private constructor(
 ) {
     val size: Int get() = numbers.size + fullNames.size + texts.size
 
+    /*
+     * Numbers and texts indexed by their first few characters (a known number
+     * has 6+ digits, a known text 5+ characters). Matching then looks at each
+     * position of the message once, instead of searching the message once per
+     * known value: with 1,250 phone numbers in a 50,000-message chat, the old
+     * loop made 60 million searches and was most of the import time on a phone
+     * (S24+ speed test, step 10). Same matches, overlapping ones included.
+     */
+    private val numbersByPrefix: Map<String, List<String>> = numbers.groupBy { it.take(NUMBER_KEY) }
+    private val textsByPrefix: Map<String, List<String>> = texts.groupBy { it.take(TEXT_KEY) }
+
     /** Multi-token names indexed by their first token, so matching is one map lookup per word. */
     private val namesByFirst: Map<String, List<List<String>>> = fullNames.filter { it.size > 1 }.groupBy { it[0] }
 
@@ -74,6 +85,10 @@ class KnownValues private constructor(
 
     companion object {
         val EMPTY: KnownValues = Builder().build()
+
+        /** Index key lengths: the shortest number and text that are kept (see the Builder). */
+        private const val NUMBER_KEY = 6
+        private const val TEXT_KEY = 5
 
         /** Common words that are also names; a match is LOW, not HIGH. */
         private val COMMON = setOf(
@@ -147,11 +162,11 @@ class KnownValues private constructor(
             }
         }
         val projected = digits.toString()
-        for (value in numbers) {
-            var from = 0
-            while (true) {
-                val at = projected.indexOf(value, from)
-                if (at < 0) break
+        for (at in 0..projected.length - NUMBER_KEY) {
+            // '|' (a group break) is never in a key, so a match never spans two groups.
+            val candidates = numbersByPrefix[projected.substring(at, at + NUMBER_KEY)] ?: continue
+            for (value in candidates) {
+                if (!projected.startsWith(value, at)) continue
                 hits += Hit(
                     if (value.length == 10) FindingCategory.PHONE else FindingCategory.NUMBER,
                     Severity.CRITICAL,
@@ -160,7 +175,6 @@ class KnownValues private constructor(
                     0.99,
                     FindingReason.KNOWN_VALUE
                 )
-                from = at + 1
             }
         }
     }
@@ -247,11 +261,12 @@ class KnownValues private constructor(
     }
 
     private fun findTexts(text: ScanText, hits: MutableList<Hit>) {
-        for (value in texts) {
-            var from = 0
-            while (true) {
-                val at = text.lower.indexOf(value, from)
-                if (at < 0) break
+        if (texts.isEmpty()) return
+        val lower = text.lower
+        for (at in 0..lower.length - TEXT_KEY) {
+            val candidates = textsByPrefix[lower.substring(at, at + TEXT_KEY)] ?: continue
+            for (value in candidates) {
+                if (!lower.startsWith(value, at)) continue
                 hits +=
                     Hit(
                         FindingCategory.EMAIL.takeIf { '@' in value && '.' in value.substringAfter('@') }
@@ -262,7 +277,6 @@ class KnownValues private constructor(
                         0.99,
                         FindingReason.KNOWN_VALUE
                     )
-                from = at + 1
             }
         }
     }
