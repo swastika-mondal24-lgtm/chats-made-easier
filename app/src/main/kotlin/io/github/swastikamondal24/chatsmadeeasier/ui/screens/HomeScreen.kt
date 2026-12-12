@@ -76,7 +76,7 @@ fun HomeScreen(
             Spacer(Modifier.height(Spacing.s))
             if (hasChats) {
                 ScreenTitle(stringResource(R.string.saved_title))
-                for (chat in (shelf as ShelfView.Ready).chats) SavedChatRow(chat) { onOpenChat(chat.chatId) }
+                for (chat in shelf.chats) SavedChatRow(chat) { onOpenChat(chat.chatId) }
                 PrimaryButton(stringResource(R.string.open_export), onOpenExport, Modifier.testTag("open_export"))
             } else {
                 SectionLabel(stringResource(R.string.home_kicker))
