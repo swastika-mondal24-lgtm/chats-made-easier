@@ -123,6 +123,9 @@ jobs:
     # The production encryption path (SQLCipher native library, Android Keystore,
     # Room 3, files on disk) cannot run on the JVM, so it runs on emulators:
     # API 29 (the app's minimum) and API 35 with 16 KB memory pages.
+    # Runs after `build`, which fills the Gradle download cache, so the two
+    # emulator jobs download almost nothing (Maven Central rate-limits runners).
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
