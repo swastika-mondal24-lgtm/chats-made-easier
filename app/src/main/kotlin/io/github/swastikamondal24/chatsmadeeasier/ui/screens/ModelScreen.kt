@@ -151,7 +151,11 @@ fun ModelScreen(
                     )
                 }
             }
-            if (model.speedFailed) Muted(stringResource(R.string.model_check_failed))
+            if (model.speedFailed) {
+                Muted(stringResource(R.string.model_check_failed))
+                // The library's own error, so a screenshot tells us what went wrong.
+                model.speedError?.let { Muted(it, Modifier.testTag("model_error")) }
+            }
             Spacer(Modifier.height(Spacing.section))
         }
     }

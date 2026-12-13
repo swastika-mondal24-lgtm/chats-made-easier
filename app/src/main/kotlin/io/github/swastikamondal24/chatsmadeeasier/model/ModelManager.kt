@@ -48,6 +48,9 @@ interface ModelManager {
      */
     suspend fun load(): LocalModel? = null
 
+    /** Why the last speed check or load failed (error class and message), for the screen. Null if it did not. */
+    val lastError: String? get() = null
+
     companion object {
         val NONE: ModelManager = object : ModelManager {
             override val available = false

@@ -822,11 +822,20 @@ class ImportViewModel(
     /** Runs the fixed synthetic prompt and reports load time and speed. */
     fun checkModelSpeed() {
         if (modelJob?.isActive == true) return
-        _state.update { it.copy(model = it.model.copy(checking = true, speed = null, speedFailed = false)) }
+        _state.update {
+            it.copy(model = it.model.copy(checking = true, speed = null, speedFailed = false, speedError = null))
+        }
         modelJob = viewModelScope.launch {
             val speed = models.speedCheck()
             _state.update {
-                it.copy(model = it.model.copy(checking = false, speed = speed, speedFailed = speed == null))
+                it.copy(
+                    model = it.model.copy(
+                        checking = false,
+                        speed = speed,
+                        speedFailed = speed == null,
+                        speedError = if (speed == null) models.lastError else null
+                    )
+                )
             }
         }
     }
@@ -870,7 +879,7 @@ class ImportViewModel(
                 models.installed() == null -> AssistModel.MISSING
                 else -> AssistModel.FAILED
             }
-            updateAssist { it.copy(model = state) }
+            updateAssist { it.copy(model = state, modelError = if (loaded == null) models.lastError else null) }
         }
     }
 

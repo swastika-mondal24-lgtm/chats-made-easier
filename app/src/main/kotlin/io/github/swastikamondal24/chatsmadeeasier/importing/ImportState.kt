@@ -242,7 +242,9 @@ data class ModelView(
     val checking: Boolean = false,
     val speed: SpeedResult? = null,
     /** The speed check could not run the model. */
-    val speedFailed: Boolean = false
+    val speedFailed: Boolean = false,
+    /** Why it failed (error class and message from the model library), shown so it can be reported. */
+    val speedError: String? = null
 )
 
 /** Step 13: the five things Assist does. */
@@ -262,6 +264,8 @@ data class AssistView(
     /** Which messages the model may read, counted back from the last message. */
     val period: Period = Period.ALL,
     val model: AssistModel = AssistModel.LOADING,
+    /** Why the model could not load, when [model] is FAILED. */
+    val modelError: String? = null,
     val members: List<Alias> = emptyList(),
     val me: Alias? = null,
     val question: String = "",

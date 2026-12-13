@@ -94,6 +94,7 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
         ) {
             ChipRow(AssistTab.entries, view.tab, { tabLabel(it) }, actions.onTab, "assist_tab_")
             ModelStatus(view.model, actions.onOpenModel)
+            if (view.model == AssistModel.FAILED) view.modelError?.let { Muted(it) }
             if (view.needsCheck) Muted(stringResource(R.string.assist_needs_check))
             SectionLabel(stringResource(R.string.assist_period))
             ChipRow(Period.entries, view.period, { periodLabel(it) }, actions.onPeriod, "assist_period_")
