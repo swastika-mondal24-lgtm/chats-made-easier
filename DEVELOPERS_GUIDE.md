@@ -2407,7 +2407,9 @@ key: ApiKeyVault (core:storage, Keystore AES-GCM) <- AppCloudAccess (app)
 
 **Testing (S24+), Gemini (free):**
 1. Open aistudio.google.com on the phone, tap "Get API key" and create a key.
-   It starts with "AIza".
+   It starts with "AQ." (Google's current key format). Older keys start with
+   "AIza" and still work if Google has not retired them. Use "Copy key" to copy
+   the whole key, not the shortened one in the list.
 2. On the home screen, under Cloud AI, pick "Gemini (Google)", paste the key,
    tap "Save key" and turn the switch on. The card warns about the free tier.
 3. In Assist, the badge reads "Cloud: Gemini, masked". The consent dialog

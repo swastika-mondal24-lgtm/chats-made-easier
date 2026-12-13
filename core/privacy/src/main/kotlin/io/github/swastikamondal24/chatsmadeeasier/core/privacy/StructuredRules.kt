@@ -43,6 +43,8 @@ internal object StructuredRules {
         Rule(PiiType.API_KEY, Regex("\\bsk-(?:ant-|proj-)?[A-Za-z0-9_\\-]{20,512}")) { Score(0.99) },
         Rule(PiiType.API_KEY, Regex("\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b")) { Score(0.99) },
         Rule(PiiType.API_KEY, Regex("\\bAIza[0-9A-Za-z_\\-]{35}")) { Score(0.99) },
+        // Google's newer "Auth keys" (AI Studio, 2026): "AQ." then "Ab" and a long tail.
+        Rule(PiiType.API_KEY, Regex("\\bAQ\\.Ab[0-9A-Za-z_\\-]{20,512}")) { Score(0.99) },
         Rule(PiiType.API_KEY, Regex("\\b(?:gh[pousr]_[A-Za-z0-9]{36,512}|github_pat_[A-Za-z0-9_]{50,512})")) {
             Score(0.99)
         },

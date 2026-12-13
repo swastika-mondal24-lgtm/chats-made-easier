@@ -50,7 +50,7 @@ internal object ShapeDetectors {
     )
     private val LETTER_DIGIT_ID = Regex("(?<![A-Za-z0-9])[A-Za-z]{1,4}-?[0-9]{6,14}(?![A-Za-z0-9])")
     private val KEY_PREFIX = Regex(
-        "(?<![A-Za-z0-9])(?:sk-|sk_live_|rk_live_|pk_live_|ghp_|gho_|ghs_|github_pat_|glpat-|AKIA|ASIA|AIza|" +
+        "(?<![A-Za-z0-9])(?:sk-|sk_live_|rk_live_|pk_live_|ghp_|gho_|ghs_|github_pat_|glpat-|AKIA|ASIA|AIza|AQ\\.Ab|" +
             "xox[abpr]-|hf_)[A-Za-z0-9_\\-]{10,200}"
     )
     private val AT_WORDS = listOf(" at ", "(at)", "[at]", "{at}")

@@ -13,12 +13,27 @@ package io.github.swastikamondal24.chatsmadeeasier.core.cloud
  *
  * ChatGPT follows as one more small adapter of the same shape.
  */
-enum class CloudProvider(val label: String, val host: String, val keyPrefix: String, val mayTrainOnFreeTier: Boolean) {
+enum class CloudProvider(
+    val label: String,
+    val host: String,
+    /** Every prefix a current key of this provider starts with; the first is shown in hints. */
+    val keyPrefixes: List<String>,
+    val mayTrainOnFreeTier: Boolean
+) {
     /** Anthropic's Messages API. Keys start with "sk-ant-". */
-    CLAUDE("Claude (Anthropic)", "api.anthropic.com", "sk-ant-", mayTrainOnFreeTier = false),
+    CLAUDE("Claude (Anthropic)", "api.anthropic.com", listOf("sk-ant-"), mayTrainOnFreeTier = false),
 
-    /** Google's Gemini API, which has a free tier. Keys from Google AI Studio start with "AIza". */
-    GEMINI("Gemini (Google)", "generativelanguage.googleapis.com", "AIza", mayTrainOnFreeTier = true);
+    /**
+     * Google's Gemini API, which has a free tier. Google AI Studio now issues
+     * "Auth keys" that start with "AQ." (restricted to the Gemini API). Older
+     * "Standard keys" start with "AIza"; Google is retiring them, but a
+     * restricted one may still work, so both are accepted. Both kinds go in
+     * the same x-goog-api-key header.
+     */
+    GEMINI("Gemini (Google)", "generativelanguage.googleapis.com", listOf("AQ.", "AIza"), mayTrainOnFreeTier = true);
+
+    /** True if [key] starts like a key of this provider. Only a hint for typos: the provider decides. */
+    fun looksLikeKey(key: String): Boolean = keyPrefixes.any { key.startsWith(it) }
 
     /** Every host the app may contact, for the transport's allow list. */
     companion object {

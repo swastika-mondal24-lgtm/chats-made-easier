@@ -329,4 +329,13 @@ class CloudTest {
             .generate(prompt("hi"), Sampling.EXACT) {}
         assertEquals("MAX_TOKENS keeps the text", "long", capped)
     }
+
+    @Test fun bothGoogleKeyFormatsAreAcceptedAndNeitherCanBeSentInAPrompt() {
+        val auth = "AQ." + "Ab" + "x".repeat(45)
+        val standard = "AIza" + "y".repeat(35)
+        assertTrue(CloudProvider.GEMINI.looksLikeKey(auth) && CloudProvider.GEMINI.looksLikeKey(standard))
+        assertFalse(CloudProvider.GEMINI.looksLikeKey("sk-ant-" + "z".repeat(30)))
+        assertFalse(CloudProvider.CLAUDE.looksLikeKey(auth))
+        assertTrue(OutgoingCheck().blockingFindings(prompt("my key is $auth")) > 0)
+    }
 }
