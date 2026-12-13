@@ -31,3 +31,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0019](0019-assist-features.md) | Assist: ask, decisions, replies, timetable and work split on the phone | Accepted |
 | [0020](0020-answer-quality-and-mood.md) | Better Assist answers (sampling, Hinglish-aware search, prompts) and Mood without retraining | Accepted |
 | [0021](0021-names-links-keep-as-is-chat-names.md) | Real names and links in answers, "Keep as it is" in review, a name for each saved chat | Accepted |
+| [0022](0022-people-questions-timetable-work-share.md) | Questions about people from counted evidence, timetable dates worked out in code, work sharing with claims and topic fit | Accepted |

@@ -2,6 +2,7 @@ package io.github.swastikamondal24.chatsmadeeasier.core.assist
 
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
+import io.github.swastikamondal24.chatsmadeeasier.core.model.MessageKind
 import java.time.LocalDateTime
 import kotlin.math.sqrt
 
@@ -15,7 +16,30 @@ data class Activity(val member: Alias, val messages: Int, val activeDays: Int, v
     val weight: Double get() = if (messages == 0) 0.0 else activeDays + sqrt(messages.toDouble())
 }
 
-data class Assignment(val member: Alias, val tasks: List<String>, val activity: Activity)
+/** Why a task went to a member (step 13d), shown under the task. */
+enum class Why {
+    /** They said in the chat they would do it ([Reason.sequence] is that message). */
+    CLAIMED,
+
+    /** They talked about it ([Reason.count] messages) and were not overloaded. */
+    TOPIC,
+
+    /** Shared by activity. */
+    ACTIVITY,
+
+    /** The person moved it by hand. */
+    MOVED
+}
+
+data class Reason(val why: Why, val count: Int = 0, val sequence: Long? = null)
+
+/** [reasons] runs alongside [tasks]: reasons[i] says why tasks[i] went to [member]. */
+data class Assignment(
+    val member: Alias,
+    val tasks: List<String>,
+    val activity: Activity,
+    val reasons: List<Reason> = tasks.map { Reason(Why.ACTIVITY) }
+)
 
 /** Tasks per active member; [inactive] wrote nothing in the period and got none. */
 data class WorkSplit(val assignments: List<Assignment>, val inactive: List<Alias>, val unassigned: List<String>)
@@ -28,15 +52,36 @@ data class WorkSplit(val assignments: List<Assignment>, val inactive: List<Alias
  * and a 2-4B model is poor at counting and balancing. The model is used only
  * to word the announcement ([Prompts.announce]).
  *
- * Algorithm (weighted round robin, like scheduling by priority): give each
- * task to the member with the lowest (tasks already given + 1) / weight; ties
- * go to the more active member. Tasks keep the order the person typed them,
- * so the first (usually most important) go to the most active members.
+ * Step 13d, in order for each task:
+ * 1. Claimed: someone said in the chat they would do it ("poster main bana
+ *    dungi" for the task "poster") goes to them. The newest such promise wins.
+ * 2. Otherwise weighted round robin (like scheduling by priority): the member
+ *    with the lowest (tasks already given + 1) / weight gets it, where talking
+ *    about the task's subject raises the weight (fit), so the person who
+ *    discussed the sponsors gets "sponsor follow-up", unless they already
+ *    have much more than others. Ties go to the more active member.
+ * Tasks keep the order typed, so the first (usually most important) go to
+ * the most active members. The person can then move any task ([move]).
  */
 object WorkShare {
     const val MAX_TASKS = 30
+    const val MAX_FOUND = 15
     private const val MAX_TASK_CHARS = 120
+    private const val FIT_BONUS = 0.6
+    private const val MIN_FIT_SHOWN = 2
+
+    /** Messages read back when looking for tasks and promises: the newest. */
+    private const val SCAN = 400
     private val BULLET = Regex("^\\s*(?:\\d{1,2}[.)]|[-*\\u2022])\\s*")
+
+    /** Words that say what kind of job it is, not what it is about: never matched on their own. */
+    private val GENERIC = setOf(
+        "make", "do", "get", "bring", "buy", "send", "book", "prepare", "create", "write", "call", "collect", "take",
+        "the", "and", "for", "with", "from", "task", "work", "kaam", "karna", "karo", "banana", "bana", "lana", "la",
+        "lena", "bhejna", "bhej", "hai", "ka", "ki", "ke", "ko", "aur", "someone", "need", "needs", "have", "has",
+        "should", "must", "will", "who", "kaun", "kon", "koi", "karega", "karegi", "pending", "todo", "guys", "pls",
+        "please", "plz", "also", "bhi", "yaar"
+    )
 
     /** One task per line; bullets and numbers removed; blank lines and repeats dropped. */
     fun tasks(text: String): List<String> = text.lineSequence()
@@ -63,18 +108,103 @@ object WorkShare {
         }.sortedWith(compareByDescending<Activity> { it.weight }.thenBy { it.member.value })
     }
 
-    /** [excluded]: members the person took out (for example themselves, or someone away). */
-    fun split(tasks: List<String>, activity: List<Activity>, excluded: Set<Alias> = emptySet()): WorkSplit {
+    /**
+     * [excluded]: members the person took out (for example themselves, or
+     * someone away). [messages]: the period's messages, for claims and topic
+     * fit; empty means activity only, as before step 13d.
+     */
+    fun split(
+        tasks: List<String>,
+        activity: List<Activity>,
+        excluded: Set<Alias> = emptySet(),
+        messages: List<AnalysisMessage> = emptyList()
+    ): WorkSplit {
         val active = activity.filter { it.weight > 0 && it.member !in excluded }
         val inactive = activity.filter { it.weight == 0.0 && it.member !in excluded }.map { it.member }
         if (active.isEmpty()) return WorkSplit(emptyList(), inactive, tasks)
-        val given = active.associate { it.member to ArrayList<String>() }
+        val given = active.associate { it.member to ArrayList<Pair<String, Reason>>() }
+        val recent = messages.filter { it.kind == MessageKind.TEXT && it.senderAlias != null }.takeLast(SCAN)
         for (task in tasks) {
+            val keys = keysOf(task)
+            val claim = claimOf(keys, recent)?.takeIf { it.senderAlias in given }
+            if (claim != null) {
+                given.getValue(claim.senderAlias!!) += task to Reason(Why.CLAIMED, sequence = claim.sequence)
+                continue
+            }
+            val fit = active.associate { a -> a.member to fitOf(keys, a.member, recent) }
             val pick = active.minWith(
-                compareBy<Activity> { (given.getValue(it.member).size + 1) / it.weight }.thenByDescending { it.weight }
+                compareBy<Activity> { a ->
+                    (given.getValue(a.member).size + 1) / (a.weight * (1 + FIT_BONUS * ln1p(fit.getValue(a.member))))
+                }.thenByDescending { it.weight }
             )
-            given.getValue(pick.member) += task
+            val f = fit.getValue(pick.member)
+            given.getValue(pick.member) += task to
+                if (f >= MIN_FIT_SHOWN) Reason(Why.TOPIC, count = f) else Reason(Why.ACTIVITY)
         }
-        return WorkSplit(active.map { Assignment(it.member, given.getValue(it.member), it) }, inactive, emptyList())
+        return WorkSplit(
+            active.map { a ->
+                val own = given.getValue(a.member)
+                Assignment(a.member, own.map { it.first }, a, own.map { it.second })
+            },
+            inactive,
+            emptyList()
+        )
     }
+
+    /** [split] with [task] moved to [to] (a member already in the split), marked as moved by hand. */
+    fun move(split: WorkSplit, task: String, to: Alias): WorkSplit {
+        if (split.assignments.none { it.member == to }) return split
+        val stripped = split.assignments.map { a ->
+            val keep = a.tasks.indices.filter { a.tasks[it] != task }
+            a.copy(tasks = keep.map { a.tasks[it] }, reasons = keep.map { a.reasons[it] })
+        }
+        return split.copy(
+            assignments = stripped.map { a ->
+                if (a.member == to) a.copy(tasks = a.tasks + task, reasons = a.reasons + Reason(Why.MOVED)) else a
+            }
+        )
+    }
+
+    /**
+     * To-dos in the chat ("poster kaun banayega", "we need to book the hall"),
+     * oldest first, at most [MAX_FOUND]: the newest ones. For the "Find tasks
+     * in chat" button; the person edits the list before sharing.
+     */
+    fun findTasks(messages: List<AnalysisMessage>): List<String> = messages
+        .filter { it.kind == MessageKind.TEXT && it.senderAlias != null }
+        .takeLast(SCAN)
+        .filter { Cues.TODO.containsMatchIn(it.maskedText.lowercase()) && keysOf(it.maskedText).isNotEmpty() }
+        .map { it.maskedText.replace('\n', ' ').trim().trimEnd('?', '!', '.').trim().take(MAX_TASK_CHARS) }
+        .distinct()
+        .takeLast(MAX_FOUND)
+
+    /** The words that say what a task is about, prepared for matching ([Words.same]). */
+    internal fun keysOf(text: String): List<WordKey> = Words.of(text)
+        .filterNot { Words.isTag(it) }
+        .map { it.lowercase() }
+        .filter { it.length >= 3 && it !in GENERIC }
+        .distinct()
+        .map(Words::key)
+
+    /** The newest promise in [messages] about at least half of [keys] (and at least one). */
+    private fun claimOf(keys: List<WordKey>, messages: List<AnalysisMessage>): AnalysisMessage? {
+        if (keys.isEmpty()) return null
+        val needed = (keys.size + 1) / 2
+        return messages.lastOrNull { m ->
+            Cues.promises(m.maskedText.lowercase()) && matched(keys, m) >= needed
+        }
+    }
+
+    /** How many of [member]'s messages mention any of [keys]. */
+    private fun fitOf(keys: List<WordKey>, member: Alias, messages: List<AnalysisMessage>): Int {
+        if (keys.isEmpty()) return 0
+        return messages.count { it.senderAlias == member && matched(keys, it) > 0 }
+    }
+
+    private fun matched(keys: List<WordKey>, m: AnalysisMessage): Int {
+        val words = Words.of(m.maskedText).filterNot { Words.isTag(it) }.map(Words::key)
+        return keys.count { k -> words.any { Words.same(k, it) } }
+    }
+
+    private fun ln1p(x: Int): Double = kotlin.math.ln(1.0 + x)
 }

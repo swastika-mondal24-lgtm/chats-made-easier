@@ -338,3 +338,25 @@ Design in [ADR 0018](adr/0018-on-device-model.md).
 - **Chat names.** The person's own name for a saved chat is their words and
   may contain a real name: it is stored encrypted with the chat, shown on
   this phone only, never sent to analysis, and deleted with the chat.
+
+## Questions about people, timetable and work sharing (Phase 2, step 13d)
+
+- **People answers (ADR 0022).** "Who is most responsible", "who is rude" and
+  similar questions are ranked in code from cues in the masked messages:
+  promises, work done, thanks received, insults and others. The model, if one
+  is loaded, reads only the per-person counts and about 12 evidence messages,
+  all masked, with people as tags. It is told to describe what people wrote,
+  not what they are. The ranking, counts and evidence are shown so the person
+  can check them. Like Mood, the results stay in memory with the open chat and
+  are never saved. A note under every answer says what the cues miss.
+- **Timetable.** Dates are worked out in code from the masked text. "Add to
+  calendar" hands one row to the phone's calendar app through the standard
+  insert screen, with its short text and with names as the person sees them.
+  The person reviews the event and saves it there. The app has no calendar
+  permission, so it cannot read the calendar or write to it on its own. If the
+  person's calendar syncs to a cloud account, a saved event goes with it, as
+  with any event they add.
+- **Work sharing.** "Find tasks in chat" copies to-do messages, masked, into
+  the task box for the person to edit. Claims and topic fit are computed in
+  code. Nothing new is stored.
+

@@ -3,8 +3,17 @@ package io.github.swastikamondal24.chatsmadeeasier.core.assist
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
 import java.time.LocalDateTime
 
-/** An answer, with the messages it cited (only ones that were really in the prompt). */
-class Answer(val text: String, val sources: List<Pair<Int, AnalysisMessage>>, val read: Int) {
+/**
+ * An answer, with the messages it cited (only ones that were really in the
+ * prompt). [people]: for a question about people, the counted ranking and
+ * evidence behind it (shown even when there is no model, then with [text] blank).
+ */
+class Answer(
+    val text: String,
+    val sources: List<Pair<Int, AnalysisMessage>>,
+    val read: Int,
+    val people: PeopleRanking? = null
+) {
     override fun toString(): String = "Answer(<${text.length} chars>, ${sources.size} sources, read $read)"
 }
 
@@ -20,11 +29,32 @@ class Decision(val sequence: Long, val dateTime: LocalDateTime, val text: String
  */
 class Timeline(val decisions: List<Decision>, val read: Int, val total: Int, val coveredFrom: LocalDateTime?)
 
-/** One timetable row. [suggested]: the model proposed it; the chat did not say it. */
-data class Slot(val day: String, val time: String, val what: String, val who: String, val suggested: Boolean)
+/**
+ * One timetable row. [suggested]: the model proposed it; the chat did not say
+ * it. Step 13d: [date] and [start] are real calendar values worked out in code
+ * ([Dates]) when the row's day can be read; [source] is the message it came
+ * from (tap to open it); [past] is before today; [clash] shares its day and
+ * hour with another row.
+ */
+data class Slot(
+    val day: String,
+    val time: String,
+    val what: String,
+    val who: String,
+    val suggested: Boolean,
+    val date: java.time.LocalDate? = null,
+    val start: java.time.LocalTime? = null,
+    val source: Long? = null,
+    val past: Boolean = false,
+    val clash: Boolean = false
+)
 
-/** A timetable; [raw] is kept for when no row could be read, so the person still sees the text. */
-class Timetable(val slots: List<Slot>, val raw: String)
+/**
+ * A timetable; [raw] is kept for when no row could be read, so the person
+ * still sees the text. [fromChat]: rows were made in code from the chat's
+ * dates (no model, or the model gave no usable row).
+ */
+class Timetable(val slots: List<Slot>, val raw: String, val fromChat: Boolean = false)
 
 /**
  * Turns the model's line-based text into results, keeping what is checkable and
@@ -137,9 +167,16 @@ object Read {
         return listOfNotNull(output.trim().takeIf { it.isNotEmpty() })
     }
 
-    fun timetable(output: String): Timetable {
+    /**
+     * The model's rows: "day | time | what | who | [n]". The last cell, the
+     * message the row came from, is optional; a number outside [context] is
+     * dropped. A citation anywhere in the row counts too.
+     */
+    fun timetable(output: String, context: ChatContext? = null): Timetable {
         val slots = output.lineSequence().mapNotNull { line ->
-            val cells = line.trim().trim('|').split('|').map { it.trim() }
+            val source = CITATION.find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { context?.messageOf(it) }
+            val cells = CITATION.replace(line, "").trim().trim('|').split('|').map { it.trim() }
+                .let { if (it.size > 4 && it.last().isEmpty()) it.dropLast(1) else it }
             if (cells.size < 3) return@mapNotNull null
             val padded = cells.take(4) + List((4 - cells.size).coerceAtLeast(0)) { "-" }
             // The header row the prompt showed as a format example.
@@ -147,7 +184,7 @@ object Read {
             if (padded.all { it.trim('-', ' ', ':').isEmpty() }) return@mapNotNull null // a markdown rule |---|
             val suggested = padded.any { it.contains(SUGGESTED, ignoreCase = true) }
             val clean = padded.map { it.replace(SUGGESTED, "", ignoreCase = true).trim().ifEmpty { "-" } }
-            Slot(clean[0], clean[1], clean[2], clean[3], suggested)
+            Slot(clean[0], clean[1], clean[2], clean[3], suggested, source = source?.sequence)
         }.take(MAX_SLOTS).toList()
         return Timetable(slots, output.trim())
     }

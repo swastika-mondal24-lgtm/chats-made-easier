@@ -35,4 +35,56 @@ class WorkShareTest {
         assertEquals(listOf("a", "b"), split.unassigned)
         assertEquals(emptyList<Any>(), split.assignments)
     }
+
+    private val committee = listOf(
+        Chats.msg(1, Chats.P1, "guys we need to book the hall for the fest"),
+        Chats.msg(2, Chats.P2, "sponsors ka kya hua? someone has to call the sponsors"),
+        Chats.msg(3, Chats.P2, "I spoke to two sponsors already, waiting for their reply"),
+        Chats.msg(4, Chats.P3, "poster kaun banayega?"),
+        Chats.msg(5, Chats.P4, "poster main bana dungi"),
+        Chats.msg(6, Chats.P1, "ok"),
+        Chats.msg(7, Chats.P3, "sponsors ke liye deck bhi banana hai"),
+        Chats.msg(8, Chats.P1, "canteen chalein?")
+    )
+
+    @Test
+    fun findsToDosInTheChat() {
+        val found = WorkShare.findTasks(committee)
+        assertEquals(
+            listOf(
+                "guys we need to book the hall for the fest",
+                "sponsors ka kya hua? someone has to call the sponsors",
+                "sponsors ke liye deck bhi banana hai"
+            ),
+            found
+        )
+    }
+
+    @Test
+    fun aClaimedTaskGoesToWhoeverSaidTheyWouldDoItAndTopicFitCounts() {
+        val activity = WorkShare.activity(members, committee)
+        val split = WorkShare.split(
+            listOf("poster", "sponsors follow-up", "hall booking"),
+            activity,
+            messages = committee
+        )
+        val byTask = split.assignments.flatMap { a -> a.tasks.mapIndexed { i, t -> t to (a.member to a.reasons[i]) } }
+            .toMap()
+        assertEquals(Chats.P4, byTask.getValue("poster").first)
+        assertEquals(Why.CLAIMED, byTask.getValue("poster").second.why)
+        assertEquals(5L, byTask.getValue("poster").second.sequence)
+        assertEquals(Chats.P2, byTask.getValue("sponsors follow-up").first)
+        assertEquals(Why.TOPIC, byTask.getValue("sponsors follow-up").second.why)
+    }
+
+    @Test
+    fun aTaskCanBeMovedByHand() {
+        val activity = WorkShare.activity(members, committee)
+        val split = WorkShare.split(listOf("poster", "hall booking"), activity, messages = committee)
+        val moved = WorkShare.move(split, "poster", Chats.P1)
+        val p1 = moved.assignments.first { it.member == Chats.P1 }
+        assertEquals(Why.MOVED, p1.reasons[p1.tasks.indexOf("poster")].why)
+        assertEquals(1, moved.assignments.sumOf { a -> a.tasks.count { it == "poster" } })
+        assertEquals(p1.tasks.size, p1.reasons.size)
+    }
 }

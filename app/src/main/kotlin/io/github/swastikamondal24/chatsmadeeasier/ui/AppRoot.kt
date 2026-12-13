@@ -214,6 +214,8 @@ fun AppRoot(vm: ImportViewModel) {
                             onRun = vm::runAssist,
                             onStop = vm::stopAssist,
                             onShare = vm::shareWork,
+                            onFindTasks = vm::findAssistTasks,
+                            onMoveTask = vm::moveAssistTask,
                             onOpenSource = vm::openFindResult,
                             onOpenModel = vm::openModel,
                             onBack = { vm.back() }

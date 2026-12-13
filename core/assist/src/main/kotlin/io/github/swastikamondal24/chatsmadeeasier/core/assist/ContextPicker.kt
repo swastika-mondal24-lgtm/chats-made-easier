@@ -85,7 +85,11 @@ object ContextPicker {
         "project assignment report submission submit",
         "cancel cancelled canceled postpone postponed radd",
         "done complete completed finished khatam",
-        "place location venue jagah"
+        "place location venue jagah",
+        "merch merchandise tshirt tshirts hoodie hoodies jersey jerseys swag goodies",
+        "sponsor sponsors sponsorship sponsorships",
+        "poster posters banner banners flyer flyers",
+        "budget expenses expense hisaab"
     ).map { group -> group.split(' ').filter { it.isNotEmpty() } }
 
     private val SYNONYM_OF: Map<String, List<String>> = buildMap {
@@ -139,6 +143,19 @@ object ContextPicker {
         "link", "links", "url", "urls", "website", "websites", "site", "sites",
         "file", "files", "attachment", "attachments", "attached", "document", "documents", "media"
     )
+
+    /**
+     * A test for "is this message about [topic]?", with the same word matching
+     * as questions (spellings, scripts, synonyms), or null when [topic] has no
+     * words worth matching. Used by people questions ("who leads on
+     * merchandise") and the timetable.
+     */
+    internal fun topicMatcher(topic: String): ((AnalysisMessage) -> Boolean)? {
+        val concepts = concepts(topic)
+        if (concepts.isEmpty()) return null
+        val index = ConceptIndex(concepts)
+        return { m -> index.find(m).any { it } }
+    }
 
     private fun intents(question: String): Set<Intent> =
         Words.of(question).mapNotNull { INTENT_WORDS[it.lowercase()] }.toSet()

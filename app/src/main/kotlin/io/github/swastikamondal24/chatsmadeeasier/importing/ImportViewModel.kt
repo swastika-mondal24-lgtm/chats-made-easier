@@ -980,7 +980,11 @@ class ImportViewModel(
 
     fun setAssistPeriod(period: Period) = updateAssist { it.copy(period = period, split = null) }
 
-    fun setAssistQuestion(text: String) = updateAssist { it.copy(question = text.take(MAX_PROMPT)) }
+    fun setAssistQuestion(text: String) = updateAssist {
+        val question = text.take(MAX_PROMPT)
+        // A question about people is answered from counted evidence, so it also works without a model.
+        it.copy(question = question, aboutPeople = Assistant(null).isAboutPeople(question, it.values))
+    }
 
     fun setAssistIntent(text: String) = updateAssist { it.copy(intent = text.take(MAX_PROMPT)) }
 
@@ -998,6 +1002,34 @@ class ImportViewModel(
     /** Takes a member out of (or back into) the work split. */
     fun toggleAssistExcluded(alias: Alias) = updateAssist {
         it.copy(excluded = if (alias in it.excluded) it.excluded - alias else it.excluded + alias, split = null)
+    }
+
+    /** Adds the to-dos found in the chat (step 13d) under the tasks already typed, without repeats. */
+    fun findAssistTasks() {
+        val view = _state.value.assist ?: return
+        if (view.running) return
+        val id = sessionId
+        viewModelScope.launch {
+            val input = assistInput()
+            if (id != sessionId) return@launch
+            if (input == null) {
+                updateAssist { it.copy(needsCheck = true) }
+                return@launch
+            }
+            val found = withContext(work) { WorkShare.findTasks(input.within(view.period).messages) }
+            updateAssist { v ->
+                val typed = WorkShare.tasks(v.tasks)
+                val added = found.filter { it !in typed }
+                val text = (typed + added).joinToString("\n").take(MAX_TASKS_TEXT)
+                v.copy(tasks = text, split = null, foundTasks = added.size)
+            }
+        }
+    }
+
+    /** Moves one task of the split to another member, by hand. The announcement is written again on request. */
+    fun moveAssistTask(task: String, to: Alias) = updateAssist { v ->
+        val split = v.split ?: return@updateAssist v
+        v.copy(split = WorkShare.move(split, task, to), announcement = null)
     }
 
     /** Stops the reply being written; what has streamed so far is dropped. */
@@ -1026,7 +1058,8 @@ class ImportViewModel(
             }
             val split = withContext(work) {
                 val all = input.messages.mapNotNullTo(LinkedHashSet()) { it.senderAlias }.toList()
-                WorkShare.split(tasks, WorkShare.activity(all, input.within(view.period).messages), view.excluded)
+                val inPeriod = input.within(view.period).messages
+                WorkShare.split(tasks, WorkShare.activity(all, inPeriod), view.excluded, inPeriod)
             }
             updateAssist { it.copy(split = split, announcement = null) }
         }
@@ -1041,7 +1074,10 @@ class ImportViewModel(
         val view = _state.value.assist ?: return
         val model = assistModel
         if (view.running) return
-        if (model == null && (view.tab != AssistTab.MOOD || view.model == AssistModel.LOADING)) return
+        val withoutModel = (view.tab == AssistTab.MOOD && view.model != AssistModel.LOADING) ||
+            (view.tab == AssistTab.ASK && view.aboutPeople) ||
+            (view.tab == AssistTab.TIMETABLE && view.model != AssistModel.LOADING)
+        if (model == null && !withoutModel) return
         val ready = when (view.tab) {
             AssistTab.ASK -> view.question.isNotBlank()
             AssistTab.TIMETABLE -> view.request.isNotBlank()
@@ -1084,7 +1120,13 @@ class ImportViewModel(
                         }
 
                         AssistTab.TIMETABLE -> {
-                            val table = assistant.timetable(messages, view.request, view.values, onPiece)
+                            val table = assistant.timetable(
+                                messages,
+                                view.request,
+                                view.values,
+                                java.time.LocalDate.now(),
+                                onPiece
+                            )
                             ({ v: AssistView -> v.copy(timetable = table) })
                         }
 

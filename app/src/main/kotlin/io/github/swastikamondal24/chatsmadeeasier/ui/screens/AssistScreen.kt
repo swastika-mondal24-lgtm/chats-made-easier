@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -34,10 +38,17 @@ import io.github.swastikamondal24.chatsmadeeasier.core.assist.Feeling
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Labelled
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.MoodReport
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Names
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.PeopleRanking
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Reason
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Schedule
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Signal
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Slot
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Why
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistModel
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistTab
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistView
+import io.github.swastikamondal24.chatsmadeeasier.ui.CalendarLink
 import io.github.swastikamondal24.chatsmadeeasier.ui.LinkRow
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppCard
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.Muted
@@ -68,6 +79,8 @@ class AssistActions(
     val onRun: () -> Unit = {},
     val onStop: () -> Unit = {},
     val onShare: () -> Unit = {},
+    val onFindTasks: () -> Unit = {},
+    val onMoveTask: (String, Alias) -> Unit = { _, _ -> },
     val onOpenSource: (Long) -> Unit = {},
     val onOpenModel: () -> Unit = {},
     val onBack: () -> Unit = {}
@@ -89,6 +102,8 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
     val context = LocalContext.current
     val modelReady = view.model == AssistModel.READY
     val canRun = modelReady && !view.running && !view.needsCheck
+    var moving by remember { mutableStateOf<String?>(null) }
+    val canRunWithoutModel = !view.running && !view.needsCheck && view.model != AssistModel.LOADING
 
     Column(Modifier.fillMaxSize()) {
         TopBar(kicker = stringResource(R.string.assist_kicker), onBack = actions.onBack) { OnDeviceBadge() }
@@ -110,11 +125,13 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
             when (view.tab) {
                 AssistTab.ASK -> {
                     Field(view.question, actions.onQuestion, R.string.assist_ask_hint, "assist_question")
+                    // Step 13d: questions about people are answered from counted evidence, model or not.
+                    if (view.aboutPeople) Muted(stringResource(R.string.assist_people_note))
                     PrimaryButton(
                         stringResource(R.string.assist_ask_run),
                         actions.onRun,
                         Modifier.testTag("assist_run"),
-                        enabled = canRun && view.question.isNotBlank()
+                        enabled = (canRun || (view.aboutPeople && canRunWithoutModel)) && view.question.isNotBlank()
                     )
                 }
 
@@ -141,11 +158,12 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
 
                 AssistTab.TIMETABLE -> {
                     Field(view.request, actions.onRequest, R.string.assist_timetable_hint, "assist_request")
+                    if (!modelReady) Muted(stringResource(R.string.assist_timetable_no_model))
                     PrimaryButton(
                         stringResource(R.string.assist_timetable_run),
                         actions.onRun,
                         Modifier.testTag("assist_run"),
-                        enabled = canRun && view.request.isNotBlank()
+                        enabled = canRunWithoutModel && view.request.isNotBlank()
                     )
                 }
 
@@ -166,6 +184,21 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
 
                 AssistTab.SHARE -> {
                     Field(view.tasks, actions.onTasks, R.string.assist_tasks_hint, "assist_tasks", singleLine = false)
+                    QuietButton(
+                        stringResource(R.string.assist_find_tasks),
+                        actions.onFindTasks,
+                        Modifier.testTag("assist_find_tasks"),
+                        enabled = !view.running && !view.needsCheck
+                    )
+                    view.foundTasks?.let { found ->
+                        Muted(
+                            if (found == 0) {
+                                stringResource(R.string.assist_found_none)
+                            } else {
+                                stringResource(R.string.assist_found_tasks, found.toString())
+                            }
+                        )
+                    }
                     if (view.members.size > 1) {
                         SectionLabel(stringResource(R.string.assist_share_who))
                         view.members.forEach { alias ->
@@ -192,6 +225,11 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
 
             when (view.tab) {
                 AssistTab.ASK -> view.answer?.let { answer ->
+                    val people = answer.people
+                    if (people != null) {
+                        PeopleResult(answer.text, people, shown, name, actions.onOpenSource)
+                        return@let
+                    }
                     AppCard(Modifier.testTag("assist_answer")) {
                         if (answer.read == 0) {
                             Muted(stringResource(R.string.assist_nothing_to_read))
@@ -264,37 +302,20 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                             AppCard { Text(shown(table.raw)) }
                         }
                     }
-                    table.slots.forEach { slot ->
-                        AppCard {
-                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                Text(
-                                    shown("${slot.day} \u00B7 ${slot.time}"),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                                if (slot.suggested) {
-                                    Pill(stringResource(R.string.assist_suggested), LocalAppColors.current.checked)
-                                }
-                            }
-                            Text(shown(slot.what))
-                            if (slot.who != "-") Muted(shown(slot.who))
-                        }
+                    if (table.fromChat &&
+                        table.slots.isNotEmpty()
+                    ) {
+                        Muted(stringResource(R.string.assist_timetable_from_chat))
+                    }
+                    val (past, upcoming) = table.slots.partition { it.past }
+                    upcoming.forEach { slot -> SlotCard(slot, shown, actions.onOpenSource) }
+                    if (past.isNotEmpty()) {
+                        SectionLabel(stringResource(R.string.assist_timetable_past))
+                        past.forEach { slot -> SlotCard(slot, shown, actions.onOpenSource) }
                     }
                     if (table.slots.isNotEmpty()) {
                         QuietButton(stringResource(R.string.assist_copy_all), {
-                            copySensitive(
-                                context,
-                                table.slots.joinToString("\n") {
-                                    shown(
-                                        "${it.day} ${it.time}: ${it.what}" + if (it.who !=
-                                            "-"
-                                        ) {
-                                            " (${it.who})"
-                                        } else {
-                                            ""
-                                        }
-                                    )
-                                }
-                            )
+                            copySensitive(context, table.slots.joinToString("\n") { slotLine(it, shown) })
                         })
                     }
                 }
@@ -304,6 +325,18 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                 }
 
                 AssistTab.SHARE -> view.split?.let { split ->
+                    moving?.let { task ->
+                        MoveDialog(
+                            task = shown(task),
+                            members = split.assignments.map { it.member },
+                            name = name,
+                            onPick = { to ->
+                                actions.onMoveTask(task, to)
+                                moving = null
+                            },
+                            onDismiss = { moving = null }
+                        )
+                    }
                     split.assignments.forEach { a ->
                         AppCard(Modifier.testTag("assist_assignment_" + a.member.value)) {
                             Text(name(a.member), style = MaterialTheme.typography.titleMedium)
@@ -315,7 +348,15 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                                 )
                             )
                             if (a.tasks.isEmpty()) Muted(stringResource(R.string.assist_no_tasks))
-                            a.tasks.forEach { Text("\u2022 " + shown(it)) }
+                            a.tasks.forEachIndexed { i, task ->
+                                TaskRow(
+                                    task,
+                                    a.reasons.getOrNull(i),
+                                    shown,
+                                    onOpenSource = actions.onOpenSource,
+                                    onMove = { moving = task }
+                                )
+                            }
                         }
                     }
                     if (split.inactive.isNotEmpty()) {
@@ -339,6 +380,170 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
             Muted(stringResource(R.string.assist_note))
         }
     }
+}
+
+/**
+ * Step 13d: the answer to a question about people. The model's judgement
+ * (when there is a model), then the ranking it was given: each person's
+ * counted signs and their strongest messages, so the person can check it.
+ */
+@Composable
+private fun PeopleResult(
+    text: String,
+    ranking: PeopleRanking,
+    shown: (String) -> String,
+    name: (Alias) -> String,
+    onOpenSource: (Long) -> Unit
+) {
+    val context = LocalContext.current
+    if (text.isNotBlank()) {
+        AppCard(Modifier.testTag("assist_answer")) {
+            Text(shown(text), style = MaterialTheme.typography.bodyLarge)
+            QuietButton(stringResource(R.string.assist_copy), { copySensitive(context, shown(text)) })
+        }
+    }
+    if (ranking.standings.isEmpty()) {
+        AppCard(Modifier.testTag("assist_people_none")) { Text(stringResource(R.string.assist_people_none)) }
+        Muted(stringResource(R.string.assist_people_disclaimer))
+        return
+    }
+    SectionLabel(stringResource(R.string.assist_people_ranking))
+    ranking.standings.forEachIndexed { i, standing ->
+        AppCard(Modifier.testTag("assist_person_" + standing.member.value)) {
+            Text("${i + 1}. " + name(standing.member), style = MaterialTheme.typography.titleMedium)
+            Muted(stringResource(R.string.assist_people_messages, standing.messages.toString()))
+            standing.counts.entries.sortedByDescending { it.value }.forEach { (signal, count) ->
+                StatRow(signalLabel(signal), count.toString())
+            }
+            standing.evidence.forEach { e ->
+                SourceRow(
+                    signalLabel(e.signal) + " \u00B7",
+                    e.message.dateTime,
+                    shown(e.message.maskedText),
+                    onClick = { onOpenSource(e.message.sequence) }
+                )
+            }
+        }
+    }
+    Muted(stringResource(R.string.assist_people_disclaimer))
+}
+
+@Composable
+private fun signalLabel(signal: Signal): String = stringResource(
+    when (signal) {
+        Signal.PROMISE -> R.string.signal_promise
+        Signal.DONE -> R.string.signal_done
+        Signal.MISSED -> R.string.signal_missed
+        Signal.FOLLOW_UP -> R.string.signal_follow_up
+        Signal.PROPOSE -> R.string.signal_propose
+        Signal.ASSIGN -> R.string.signal_assign
+        Signal.STARTED -> R.string.signal_started
+        Signal.ANSWERED -> R.string.signal_answered
+        Signal.SHARED -> R.string.signal_shared
+        Signal.THANKED -> R.string.signal_thanked
+        Signal.OFFER -> R.string.signal_offer
+        Signal.LAUGHED -> R.string.signal_laughed
+        Signal.RUDE -> R.string.signal_rude
+        Signal.DISMISS -> R.string.signal_dismiss
+        Signal.SHOUT -> R.string.signal_shout
+        Signal.ANGRY -> R.string.signal_angry
+        Signal.ON_TOPIC -> R.string.signal_on_topic
+    }
+)
+
+/** One timetable row: when, what, who, its marks, and buttons to open its message or add it to the calendar. */
+@Composable
+private fun SlotCard(slot: Slot, shown: (String) -> String, onOpenSource: (Long) -> Unit) {
+    val context = LocalContext.current
+    val colors = LocalAppColors.current
+    AppCard(Modifier.testTag("assist_slot")) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(shown(whenOf(slot)), style = MaterialTheme.typography.labelLarge)
+            if (slot.suggested) Pill(stringResource(R.string.assist_suggested), colors.checked)
+            if (slot.clash) Pill(stringResource(R.string.assist_timetable_clash), colors.review)
+            if (slot.past) Pill(stringResource(R.string.assist_timetable_past_pill), colors.muted)
+        }
+        Text(shown(slot.what))
+        if (slot.who != "-") Muted(shown(slot.who))
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            slot.source?.let { seq ->
+                QuietButton(stringResource(R.string.assist_timetable_open), { onOpenSource(seq) })
+            }
+            val start = Schedule.startOf(slot)
+            if (start != null && !slot.past) {
+                QuietButton(
+                    stringResource(R.string.assist_timetable_calendar),
+                    { CalendarLink.add(context, shown(slot.what), start, allDay = slot.start == null) },
+                    Modifier.testTag("assist_calendar")
+                )
+            }
+        }
+    }
+}
+
+/** "Fri 20 Mar 2026, a dot, 17:00" from the worked-out date when there is one, else the model's own words. */
+private fun whenOf(slot: Slot): String {
+    val day = slot.date?.let { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(it) } ?: slot.day
+    val time = slot.start?.let { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(it) } ?: slot.time
+    return if (time == "-") day else "$day \u00B7 $time"
+}
+
+private fun slotLine(slot: Slot, shown: (String) -> String): String =
+    shown(whenOf(slot) + ": " + slot.what + if (slot.who != "-") " (${slot.who})" else "")
+
+/** One shared-out task, why it went there, and a way to move it. */
+@Composable
+private fun TaskRow(
+    task: String,
+    reason: Reason?,
+    shown: (String) -> String,
+    onOpenSource: (Long) -> Unit,
+    onMove: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onMove)
+            .padding(vertical = Spacing.xs)
+    ) {
+        Text("\u2022 " + shown(task))
+        val why = when (reason?.why) {
+            Why.CLAIMED -> stringResource(R.string.assist_why_claimed)
+            Why.TOPIC -> stringResource(R.string.assist_why_topic, reason.count.toString())
+            Why.MOVED -> stringResource(R.string.assist_why_moved)
+            Why.ACTIVITY, null -> stringResource(R.string.assist_why_activity)
+        }
+        Muted(why)
+        val claim = reason?.sequence
+        if (reason?.why == Why.CLAIMED && claim != null) {
+            QuietButton(stringResource(R.string.assist_timetable_open), { onOpenSource(claim) })
+        }
+    }
+}
+
+@Composable
+private fun MoveDialog(
+    task: String,
+    members: List<Alias>,
+    name: (Alias) -> String,
+    onPick: (Alias) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.assist_move_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(task, maxLines = 3)
+                members.forEach { member ->
+                    QuietButton(name(member), { onPick(member) }, Modifier.testTag("assist_move_" + member.value))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { QuietButton(stringResource(R.string.assist_move_cancel), onDismiss) }
+    )
 }
 
 /**
