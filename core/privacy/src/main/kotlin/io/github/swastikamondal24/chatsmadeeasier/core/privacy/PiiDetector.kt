@@ -92,7 +92,8 @@ internal object Prefilter {
 
     private val HINTS: Map<PiiType, List<String>> = mapOf(
         PiiType.API_KEY to listOf(
-            "sk-", "akia", "asia", "aiza", "gh", "github_pat_", "xox", "eyj", "key", "token", "secret", "bearer"
+            "sk-", "akia", "asia", "aiza", "aq.ab", "gh", "github_pat_", "xox", "eyj", "key", "token", "secret",
+            "bearer"
         ),
         PiiType.URL to listOf(".", "http"),
         PiiType.EMAIL to listOf("@"),

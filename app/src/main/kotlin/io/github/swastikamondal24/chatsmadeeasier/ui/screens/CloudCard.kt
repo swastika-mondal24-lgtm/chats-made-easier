@@ -112,12 +112,12 @@ fun CloudCard() {
                 isError = keyProblem,
                 modifier = Modifier.fillMaxWidth().testTag("cloud_key")
             )
-            if (keyProblem) Muted(stringResource(R.string.cloud_key_bad, provider.keyPrefix))
+            if (keyProblem) Muted(stringResource(R.string.cloud_key_bad, provider.keyPrefixes.joinToString(" or ")))
             SecondaryButton(
                 stringResource(R.string.cloud_key_save),
                 {
                     val key = typed.trim()
-                    if (!key.startsWith(provider.keyPrefix) || key.length < MIN_KEY) {
+                    if (!provider.looksLikeKey(key) || key.length < MIN_KEY) {
                         keyProblem = true
                     } else {
                         cloud.saveKey(provider, key)
