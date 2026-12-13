@@ -7,6 +7,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindFilter
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Found
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Answer
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Criterion
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.MoodReport
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timeline
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timetable
@@ -301,6 +302,10 @@ data class AssistView(
     val intent: String = "",
     val request: String = "",
     val tasks: String = "",
+    /** Step 13e: one task for the model to break into subtasks, and the person's rule for who does what. */
+    val goal: String = "",
+    val rule: String = "",
+    val criterion: Criterion = Criterion.ACTIVITY,
     /** How many to-dos "Find tasks in chat" just added, for the note under the box; null before it ran. */
     val foundTasks: Int? = null,
     /** Members the person took out of the work split. */

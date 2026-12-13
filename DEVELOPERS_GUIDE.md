@@ -2300,3 +2300,41 @@ Edge cases:
   which is also fine.
 - **Technical debt:** "kal" is always read as tomorrow, and a time from 1 to 7
   with no am or pm as evening. Both are documented guesses.
+
+## 24. Screen recording setting, subtasks from one task (Phase 2, step 13e)
+
+Decision record: [ADR 0023](docs/adr/0023-screen-capture-setting-and-subtasks.md).
+
+**Screen capture.** `ui/ScreenCapture.kt` stores one boolean in
+`SharedPreferences` and adds or clears `FLAG_SECURE` on the window.
+`MainActivity.onCreate` applies the saved choice before anything is drawn. The
+home screen's switch (`ScreenCaptureSwitch`) asks for confirmation before
+turning protection off. `findActivity()` unwraps a Compose `LocalContext` to
+its Activity. It is `tailrec`: the compiler turns the recursion into a loop,
+much like hand-written iteration in C++.
+
+**Subtasks.** `Assistant.subtasks` follows these steps:
+1. `ContextPicker.forQuestion(goal)` finds what the chat says about the task.
+2. `Prompts.subtasks` builds the prompt. When the person gave a rule, it asks
+   for the format "subtask | PERSON_n", limited to the allowed members.
+3. `Read.subtasks` keeps only those names.
+4. `WorkShare.split(..., criterion, fixed)`. `fixed` holds the rule's choices
+   (`Why.RULE`). `Criterion.EVEN` hands tasks out in turn (`Why.EVEN`).
+   `EXPERIENCE` raises the topic-fit bonus from 0.6 to 3.0.
+
+Python analogy: `fixed` is a `dict` of pre-placed items, and the rest go
+through a priority queue keyed by the criterion.
+
+**Testing (S24+).**
+- Home: turn on "Allow screenshots and screen recording" and confirm. Screen
+  recording now shows the app. Turn it off and recording is blank again.
+- Assist, then Share work: type "organise the farewell party", pick "Evenly"
+  and run "Break into subtasks and assign". Expect 3 to 8 subtasks in the
+  list, shared one each in turn and marked "Shared evenly".
+- Add the rule "food to Ravi" and run it again. Expect the food subtasks with
+  Ravi, marked "Given by your rule".
+
+**Flags.**
+- **Security:** capture is off by default and the screen says so (T38).
+- **Accuracy:** a 2B model can produce vague subtasks. The list is editable,
+  and the rule is applied only within valid members.

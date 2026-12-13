@@ -150,6 +150,47 @@ object Prompts {
             "Output:"
     }
 
+    /**
+     * Step 13e: break one task the person typed into subtasks. With a [rule]
+     * from the person ("design work to PERSON_3"), the model also names who
+     * does each subtask, from [members] only; otherwise code shares them out.
+     * [context]: chat messages about the task, so the subtasks fit the group's plans.
+     */
+    fun subtasks(
+        goal: String,
+        rule: String,
+        members: List<Activity>,
+        context: ChatContext,
+        language: Language
+    ): String {
+        val withRule = rule.isNotBlank()
+        val people = members.joinToString("\n") { a ->
+            "- " + a.member.value + ": " + a.messages + " messages on " + a.activeDays + " days"
+        }
+        val chat = if (context.isEmpty) "" else "What the chat says about it:\n" + context.text + "\n\n"
+        val format = if (withRule) {
+            "Write one subtask per line as: subtask | PERSON_n. Follow this rule from the user when choosing " +
+                "people: " + rule.trim() + "\nUse only these people:\n" + people + "\n"
+        } else {
+            "Write one subtask per line, numbered. Do not name people: the app shares them out.\n"
+        }
+        val example = if (withRule) {
+            "1. Book the hall | PERSON_2\n2. Design the invitation | PERSON_3\n"
+        } else {
+            "1. Book the hall\n2. Design the invitation\n"
+        }
+        return "Break this group task into clear subtasks that different people can each do: " + goal.trim() +
+            "\n\n" + HOW_TO_READ + "\n\n" + chat +
+            "Rules:\n" +
+            "- 3 to 8 subtasks, each one short, concrete action (a verb first), small enough for one person.\n" +
+            "- Cover the whole task; no overlaps; keep tags like PERSON_2 exactly as written.\n" +
+            "- " + format +
+            "- " + language.instruction + "\n\n" +
+            "Example output:\n" + example + "\n" +
+            "Task: " + goal.trim() + "\n" +
+            "Subtasks:"
+    }
+
     /** A message announcing a work split that the app already computed (the model only words it). */
     fun announce(split: WorkSplit, language: Language): String {
         val lines = split.assignments.filter { it.tasks.isNotEmpty() }.joinToString("\n") { a ->

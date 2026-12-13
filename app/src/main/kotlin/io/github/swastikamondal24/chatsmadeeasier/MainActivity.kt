@@ -20,6 +20,7 @@ import io.github.swastikamondal24.chatsmadeeasier.importing.StoreShelf
 import io.github.swastikamondal24.chatsmadeeasier.importing.UriImportSource
 import io.github.swastikamondal24.chatsmadeeasier.model.AppModelManager
 import io.github.swastikamondal24.chatsmadeeasier.ui.AppRoot
+import io.github.swastikamondal24.chatsmadeeasier.ui.ScreenCapture
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
 
 /**
@@ -28,7 +29,8 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
  *
  * Its jobs, all thin:
  * - FLAG_SECURE: no screenshots, no screen recording, and a blank thumbnail in
- *   Recents, because every screen may show chat text.
+ *   Recents, because every screen may show chat text. The person can lift it
+ *   with "Allow screenshots and screen recording" on the home screen ([ScreenCapture]).
  * - Turn incoming share intents into a [ShareRequest] and pass the checked
  *   result to the view model. launchMode="singleTop" in the manifest makes a
  *   second share arrive in [onNewIntent] instead of stacking a new window.
@@ -54,8 +56,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Before any content is drawn, so no frame is ever capturable.
+        // Before any content is drawn, so no frame is ever capturable, unless the person
+        // turned on "Allow screenshots and screen recording" (step 13e).
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenCapture.apply(window, ScreenCapture.allowed(this))
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             // First start: the intent may carry a share.

@@ -28,8 +28,22 @@ enum class Why {
     ACTIVITY,
 
     /** The person moved it by hand. */
-    MOVED
+    MOVED,
+
+    /** The model gave it following the person's own rule ("design work to PERSON_3"). */
+    RULE,
+
+    /** Shared evenly, as the person chose. */
+    EVEN
 }
+
+/**
+ * How to share tasks (step 13e), chosen by the person:
+ * [ACTIVITY] leans on whoever is around most (the default);
+ * [EXPERIENCE] leans much harder on who talked about the task's subject;
+ * [EVEN] gives everyone the same number, in turn.
+ */
+enum class Criterion { ACTIVITY, EXPERIENCE, EVEN }
 
 data class Reason(val why: Why, val count: Int = 0, val sequence: Long? = null)
 
@@ -68,6 +82,7 @@ object WorkShare {
     const val MAX_FOUND = 15
     private const val MAX_TASK_CHARS = 120
     private const val FIT_BONUS = 0.6
+    private const val EXPERIENCE_BONUS = 3.0
     private const val MIN_FIT_SHOWN = 2
 
     /** Messages read back when looking for tasks and promises: the newest. */
@@ -117,14 +132,31 @@ object WorkShare {
         tasks: List<String>,
         activity: List<Activity>,
         excluded: Set<Alias> = emptySet(),
-        messages: List<AnalysisMessage> = emptyList()
+        messages: List<AnalysisMessage> = emptyList(),
+        criterion: Criterion = Criterion.ACTIVITY,
+        fixed: Map<String, Alias> = emptyMap()
     ): WorkSplit {
         val active = activity.filter { it.weight > 0 && it.member !in excluded }
         val inactive = activity.filter { it.weight == 0.0 && it.member !in excluded }.map { it.member }
         if (active.isEmpty()) return WorkSplit(emptyList(), inactive, tasks)
         val given = active.associate { it.member to ArrayList<Pair<String, Reason>>() }
         val recent = messages.filter { it.kind == MessageKind.TEXT && it.senderAlias != null }.takeLast(SCAN)
+        val fitBonus = if (criterion == Criterion.EXPERIENCE) EXPERIENCE_BONUS else FIT_BONUS
         for (task in tasks) {
+            // The person's rule, as the model applied it: kept when it names someone who can take tasks.
+            fixed[task]?.takeIf { it in given }?.let { who ->
+                given.getValue(who) += task to Reason(Why.RULE)
+                continue
+            }
+            if (criterion == Criterion.EVEN) {
+                val pick = active.minWith(
+                    compareBy<Activity> {
+                        given.getValue(it.member).size
+                    }.thenByDescending { it.weight }
+                )
+                given.getValue(pick.member) += task to Reason(Why.EVEN)
+                continue
+            }
             val keys = keysOf(task)
             val claim = claimOf(keys, recent)?.takeIf { it.senderAlias in given }
             if (claim != null) {
@@ -134,7 +166,7 @@ object WorkShare {
             val fit = active.associate { a -> a.member to fitOf(keys, a.member, recent) }
             val pick = active.minWith(
                 compareBy<Activity> { a ->
-                    (given.getValue(a.member).size + 1) / (a.weight * (1 + FIT_BONUS * ln1p(fit.getValue(a.member))))
+                    (given.getValue(a.member).size + 1) / (a.weight * (1 + fitBonus * ln1p(fit.getValue(a.member))))
                 }.thenByDescending { it.weight }
             )
             val f = fit.getValue(pick.member)

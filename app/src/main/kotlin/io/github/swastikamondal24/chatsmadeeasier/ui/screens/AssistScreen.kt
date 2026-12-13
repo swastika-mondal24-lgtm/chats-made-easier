@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.swastikamondal24.chatsmadeeasier.R
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Criterion
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Feeling
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Labelled
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.MoodReport
@@ -80,6 +81,10 @@ class AssistActions(
     val onStop: () -> Unit = {},
     val onShare: () -> Unit = {},
     val onFindTasks: () -> Unit = {},
+    val onGoal: (String) -> Unit = {},
+    val onRule: (String) -> Unit = {},
+    val onCriterion: (Criterion) -> Unit = {},
+    val onSplitGoal: () -> Unit = {},
     val onMoveTask: (String, Alias) -> Unit = { _, _ -> },
     val onOpenSource: (Long) -> Unit = {},
     val onOpenModel: () -> Unit = {},
@@ -183,6 +188,22 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                 }
 
                 AssistTab.SHARE -> {
+                    // Step 13e: one task in, subtasks out, shared at once.
+                    SectionLabel(stringResource(R.string.assist_goal_label))
+                    Field(view.goal, actions.onGoal, R.string.assist_goal_hint, "assist_goal")
+                    Field(view.rule, actions.onRule, R.string.assist_rule_hint, "assist_rule")
+                    SectionLabel(stringResource(R.string.assist_criterion))
+                    ChipRow(Criterion.entries, view.criterion, {
+                        criterionLabel(it)
+                    }, actions.onCriterion, "assist_criterion_")
+                    PrimaryButton(
+                        stringResource(R.string.assist_goal_run),
+                        actions.onSplitGoal,
+                        Modifier.testTag("assist_split_goal"),
+                        enabled = canRun && view.goal.isNotBlank()
+                    )
+                    if (!modelReady) Muted(stringResource(R.string.assist_goal_needs_model))
+                    SectionLabel(stringResource(R.string.assist_tasks_label))
                     Field(view.tasks, actions.onTasks, R.string.assist_tasks_hint, "assist_tasks", singleLine = false)
                     QuietButton(
                         stringResource(R.string.assist_find_tasks),
@@ -512,6 +533,8 @@ private fun TaskRow(
             Why.CLAIMED -> stringResource(R.string.assist_why_claimed)
             Why.TOPIC -> stringResource(R.string.assist_why_topic, reason.count.toString())
             Why.MOVED -> stringResource(R.string.assist_why_moved)
+            Why.RULE -> stringResource(R.string.assist_why_rule)
+            Why.EVEN -> stringResource(R.string.assist_why_even)
             Why.ACTIVITY, null -> stringResource(R.string.assist_why_activity)
         }
         Muted(why)
@@ -746,6 +769,15 @@ private fun SourceRow(label: String, time: LocalDateTime, text: String, onClick:
 }
 
 private fun dayOf(time: LocalDateTime): String = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(time)
+
+@Composable
+private fun criterionLabel(criterion: Criterion): String = stringResource(
+    when (criterion) {
+        Criterion.ACTIVITY -> R.string.assist_criterion_activity
+        Criterion.EXPERIENCE -> R.string.assist_criterion_experience
+        Criterion.EVEN -> R.string.assist_criterion_even
+    }
+)
 
 @Composable
 private fun tabLabel(tab: AssistTab): String = stringResource(

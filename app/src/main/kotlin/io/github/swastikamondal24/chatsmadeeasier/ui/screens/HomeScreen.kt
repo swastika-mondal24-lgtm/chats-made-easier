@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -33,6 +35,7 @@ import io.github.swastikamondal24.chatsmadeeasier.importing.SavedChatSummary
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShelfProblem
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShelfView
 import io.github.swastikamondal24.chatsmadeeasier.ui.Labels
+import io.github.swastikamondal24.chatsmadeeasier.ui.ScreenCapture
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppCard
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.Muted
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.OnDeviceBadge
@@ -43,6 +46,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.components.ScreenTitle
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SecondaryButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SectionLabel
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.TopBar
+import io.github.swastikamondal24.chatsmadeeasier.ui.findActivity
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.LocalAppColors
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
 import java.time.ZoneId
@@ -110,6 +114,7 @@ fun HomeScreen(
             if (onModel != null) {
                 SecondaryButton(stringResource(R.string.home_model), onModel, Modifier.testTag("open_model"))
             }
+            ScreenCaptureSwitch()
             if (hasChats) {
                 SecondaryButton(
                     stringResource(R.string.delete_all),
@@ -128,6 +133,52 @@ fun HomeScreen(
                 onDeleteAll()
             },
             onDismiss = { confirmDeleteAll = false }
+        )
+    }
+}
+
+/**
+ * Step 13e: "Allow screenshots and screen recording". Off by default; turning
+ * it on asks once more, because every screen can then be captured.
+ */
+@Composable
+private fun ScreenCaptureSwitch() {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(ScreenCapture.allowed(context)) }
+    var confirm by remember { mutableStateOf(false) }
+    AppCard(Modifier.testTag("screen_capture")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.capture_title), style = MaterialTheme.typography.titleMedium)
+                Muted(stringResource(if (allowed) R.string.capture_on else R.string.capture_off))
+            }
+            Switch(
+                checked = allowed,
+                onCheckedChange = { on ->
+                    if (on) {
+                        confirm = true
+                    } else {
+                        context.findActivity()?.let { ScreenCapture.set(it, false) }
+                        allowed = false
+                    }
+                },
+                modifier = Modifier.testTag("screen_capture_switch")
+            )
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(stringResource(R.string.capture_confirm_title)) },
+            text = { Text(stringResource(R.string.capture_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.findActivity()?.let { ScreenCapture.set(it, true) }
+                    allowed = true
+                    confirm = false
+                }) { Text(stringResource(R.string.capture_confirm_yes)) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }

@@ -11,8 +11,10 @@ import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindQuery
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.VerifiedWhenSaved
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Assistant
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Criterion
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Read
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.TextGenerator
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Why
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.WorkShare
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ActionResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.FinishResult
@@ -1004,6 +1006,71 @@ class ImportViewModel(
         it.copy(excluded = if (alias in it.excluded) it.excluded - alias else it.excluded + alias, split = null)
     }
 
+    fun setAssistGoal(text: String) = updateAssist { it.copy(goal = text.take(MAX_PROMPT)) }
+
+    fun setAssistRule(text: String) = updateAssist { it.copy(rule = text.take(MAX_PROMPT)) }
+
+    /** How tasks are shared; an existing split is shared again at once, so the person sees the difference. */
+    fun setAssistCriterion(criterion: Criterion) {
+        updateAssist { it.copy(criterion = criterion) }
+        if (_state.value.assist?.split != null) shareWork()
+    }
+
+    /**
+     * Step 13e: the model breaks [AssistView.goal] into subtasks; they fill the
+     * task list and are shared out at once (by the person's rule through the
+     * model, else by the chosen criterion in code). Needs the model.
+     */
+    fun splitAssistGoal() {
+        val view = _state.value.assist ?: return
+        val model = assistModel ?: return
+        if (view.running || view.goal.isBlank()) return
+        val id = sessionId
+        updateAssist { it.copy(running = true, streaming = "", failed = false) }
+        assistJob = viewModelScope.launch {
+            val input = assistInput()
+            if (id != sessionId) return@launch
+            if (input == null) {
+                updateAssist { it.copy(running = false, needsCheck = true) }
+                return@launch
+            }
+            val onPiece: (String) -> Unit = { piece ->
+                if (id == sessionId) updateAssist { it.copy(streaming = it.streaming + piece) }
+            }
+            try {
+                val (tasks, split) = withContext(work) {
+                    val inPeriod = input.within(view.period).messages
+                    val all = input.messages.mapNotNullTo(LinkedHashSet()) { it.senderAlias }.toList()
+                    Assistant(generatorOf(model)).subtasks(
+                        inPeriod,
+                        view.goal,
+                        view.rule,
+                        view.values,
+                        WorkShare.activity(all, inPeriod),
+                        view.excluded,
+                        view.criterion,
+                        onPiece
+                    )
+                }
+                if (id != sessionId) return@launch
+                updateAssist {
+                    it.copy(
+                        running = false,
+                        streaming = "",
+                        tasks = tasks.joinToString("\n").take(MAX_TASKS_TEXT),
+                        split = split.takeIf { tasks.isNotEmpty() },
+                        announcement = null,
+                        failed = tasks.isEmpty()
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (id == sessionId) updateAssist { it.copy(running = false, streaming = "", failed = true) }
+            }
+        }
+    }
+
     /** Adds the to-dos found in the chat (step 13d) under the tasks already typed, without repeats. */
     fun findAssistTasks() {
         val view = _state.value.assist ?: return
@@ -1059,7 +1126,18 @@ class ImportViewModel(
             val split = withContext(work) {
                 val all = input.messages.mapNotNullTo(LinkedHashSet()) { it.senderAlias }.toList()
                 val inPeriod = input.within(view.period).messages
-                WorkShare.split(tasks, WorkShare.activity(all, inPeriod), view.excluded, inPeriod)
+                // A split from subtasks keeps what the person's rule decided ("Given by your rule").
+                val fixed = view.split?.assignments.orEmpty().flatMap { a ->
+                    a.tasks.indices.filter { a.reasons.getOrNull(it)?.why == Why.RULE }.map { a.tasks[it] to a.member }
+                }.toMap()
+                WorkShare.split(
+                    tasks,
+                    WorkShare.activity(all, inPeriod),
+                    view.excluded,
+                    inPeriod,
+                    view.criterion,
+                    fixed
+                )
             }
             updateAssist { it.copy(split = split, announcement = null) }
         }
