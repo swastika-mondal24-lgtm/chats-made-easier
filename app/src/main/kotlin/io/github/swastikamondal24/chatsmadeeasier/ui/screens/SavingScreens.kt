@@ -265,7 +265,9 @@ fun SavedChatScreen(
     onBack: () -> Unit,
     // Step 11
     onStatistics: () -> Unit = {},
-    search: SearchActions = SearchActions()
+    search: SearchActions = SearchActions(),
+    /** Step 13: Assist; null hides it. */
+    onAssist: (() -> Unit)? = null
 ) {
     val textColors = rememberTextColors()
     val dayFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
@@ -306,6 +308,9 @@ fun SavedChatScreen(
         ) {
             QuietButton(stringResource(R.string.search_open), search.onOpen, Modifier.testTag("open_search"))
             QuietButton(stringResource(R.string.open_stats), onStatistics, Modifier.testTag("open_stats"))
+            if (onAssist != null) {
+                QuietButton(stringResource(R.string.assist_open), onAssist, Modifier.testTag("open_assist"))
+            }
             Row(Modifier.weight(1f)) {}
             if (names.isNotEmpty()) {
                 QuietButton(

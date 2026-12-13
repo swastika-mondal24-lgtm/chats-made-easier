@@ -31,6 +31,8 @@ import io.github.swastikamondal24.chatsmadeeasier.importing.Notice
 import io.github.swastikamondal24.chatsmadeeasier.importing.Screen
 import io.github.swastikamondal24.chatsmadeeasier.importing.UriImportSource
 import io.github.swastikamondal24.chatsmadeeasier.model.modelFileOf
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.AssistActions
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.AssistScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ConversationScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DateOrderScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DestinationScreen
@@ -163,7 +165,8 @@ fun AppRoot(vm: ImportViewModel) {
                             onOpen = { vm.openSearch() },
                             onFromStart = vm::savedFromStart,
                             onFocusShown = vm::focusShown
-                        )
+                        ),
+                        onAssist = if (vm.hasModelSupport) vm::openAssist else null
                     )
                 }
 
@@ -189,6 +192,28 @@ fun AppRoot(vm: ImportViewModel) {
                             onPeriod = vm::setFindPeriod,
                             onMe = vm::setMe,
                             onOpenResult = vm::openFindResult,
+                            onBack = { vm.back() }
+                        )
+                    )
+                }
+
+                Screen.Assist -> state.assist?.let {
+                    AssistScreen(
+                        it,
+                        AssistActions(
+                            onTab = vm::setAssistTab,
+                            onPeriod = vm::setAssistPeriod,
+                            onQuestion = vm::setAssistQuestion,
+                            onIntent = vm::setAssistIntent,
+                            onRequest = vm::setAssistRequest,
+                            onTasks = vm::setAssistTasks,
+                            onMe = vm::setAssistMe,
+                            onExclude = vm::toggleAssistExcluded,
+                            onRun = vm::runAssist,
+                            onStop = vm::stopAssist,
+                            onShare = vm::shareWork,
+                            onOpenSource = vm::openFindResult,
+                            onOpenModel = vm::openModel,
                             onBack = { vm.back() }
                         )
                     )
@@ -240,6 +265,7 @@ fun AppRoot(vm: ImportViewModel) {
                         onSave = if (state.destination.saves) vm::openSave else null,
                         onStatistics = vm::openStatistics,
                         onSearch = { vm.openSearch() },
+                        onAssist = if (vm.hasModelSupport) vm::openAssist else null,
                         focus = state.conversationFocus,
                         onFocusShown = vm::conversationFocusShown
                     )

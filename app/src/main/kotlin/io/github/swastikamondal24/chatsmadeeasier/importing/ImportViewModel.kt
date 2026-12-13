@@ -10,6 +10,9 @@ import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindFilter
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindQuery
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.VerifiedWhenSaved
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Assistant
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.TextGenerator
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.WorkShare
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ActionResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.FinishResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
@@ -26,12 +29,14 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewDecisions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewSession
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ValueKind
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.LocalModel
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.model.DateOrder
 import io.github.swastikamondal24.chatsmadeeasier.model.ModelFile
 import io.github.swastikamondal24.chatsmadeeasier.model.ModelManager
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -99,6 +104,12 @@ class ImportViewModel(
     private var me: Alias? = null
     private var modelJob: Job? = null
     private val modelCancel = AtomicBoolean(false)
+
+    // Step 13: the model loaded for Assist (hundreds of MB of native memory),
+    // held only while the Assist screen is open.
+    private var assistModel: LocalModel? = null
+    private var assistLoad: Job? = null
+    private var assistJob: Job? = null
 
     init {
         if (shelf.available) loadShelf()
@@ -677,6 +688,7 @@ class ImportViewModel(
 
     /** Opens the chat at a search result: a saved chat reloads from just before it, the temporary one scrolls. */
     fun openFindResult(sequence: Long) {
+        if (_state.value.screen == Screen.Assist) releaseAssistModel()
         if (_state.value.saved != null) {
             backTo(Screen.SavedChat)
             restartSavedAt((sequence - CONTEXT_BEFORE).coerceAtLeast(0), focus = sequence)
@@ -723,8 +735,10 @@ class ImportViewModel(
     private fun forgetChatTools() {
         findJob?.cancel()
         statsJob?.cancel()
+        releaseAssistModel()
         chatMessages = null
         me = null
+        _state.update { it.copy(assist = null) }
     }
 
     fun deleteSaved(chatId: ChatId) {
@@ -752,7 +766,7 @@ class ImportViewModel(
         forgetChatTools()
         _state.update { it.copy(saved = null, stats = null, find = null, view = ViewPrefs()) }
         val screen = _state.value.screen
-        val onTool = screen == Screen.Statistics || screen == Screen.Search
+        val onTool = screen == Screen.Statistics || screen == Screen.Search || screen == Screen.Assist
         val onSavedScreen = screen == Screen.SavedChat || (onTool && _state.value.session == null)
         if (onSavedScreen) show(Screen.Home, clearStack = true)
     }
@@ -817,6 +831,224 @@ class ImportViewModel(
         }
     }
 
+    // ---- Assist: the on-device model on the open chat (step 13) ---------------
+
+    /**
+     * Opens Assist for what is open (a checked temporary chat or a saved chat)
+     * and starts loading the model. Earlier results of the same chat are kept.
+     */
+    fun openAssist() {
+        val s = _state.value
+        val names = openNames(s) ?: return
+        if (s.assist == null) _state.update { it.copy(assist = AssistView(names, me = me)) }
+        show(Screen.Assist, clearStack = false)
+        loadAssistModel()
+        val id = sessionId
+        viewModelScope.launch {
+            val members = openMessages()?.mapNotNullTo(LinkedHashSet()) { it.senderAlias }?.toList().orEmpty()
+            if (id == sessionId) updateAssist { it.copy(members = members) }
+        }
+    }
+
+    private fun loadAssistModel() {
+        if (assistModel != null) {
+            updateAssist { it.copy(model = AssistModel.READY) }
+            return
+        }
+        if (assistLoad?.isActive == true) return
+        updateAssist { it.copy(model = AssistModel.LOADING) }
+        assistLoad = viewModelScope.launch {
+            val loaded = models.load()
+            if (_state.value.screen != Screen.Assist) {
+                // The person left while it loaded: do not keep hundreds of MB for nothing.
+                loaded?.close()
+                return@launch
+            }
+            assistModel = loaded
+            val state = when {
+                loaded != null -> AssistModel.READY
+                models.installed() == null -> AssistModel.MISSING
+                else -> AssistModel.FAILED
+            }
+            updateAssist { it.copy(model = state) }
+        }
+    }
+
+    /**
+     * Stops any reply and frees the model. Order matters: stop the native
+     * generation, cancel the coroutine reading it, and only then close the
+     * engine, so no native call runs on a closed engine.
+     */
+    private fun releaseAssistModel() {
+        // A load in progress is not cancelled: cancelling could lose a loaded
+        // engine without closing it. It checks the screen when done and closes itself.
+        val model = assistModel ?: return
+        assistModel = null
+        model.cancel()
+        val running = assistJob
+        assistJob = null
+        running?.cancel()
+        updateAssist { it.copy(running = false, streaming = "", progress = null) }
+        if (running == null || running.isCompleted) {
+            model.close()
+        } else {
+            running.invokeOnCompletion { model.close() }
+        }
+    }
+
+    fun setAssistTab(tab: AssistTab) = updateAssist { it.copy(tab = tab, failed = false) }
+
+    fun setAssistPeriod(period: Period) = updateAssist { it.copy(period = period, split = null) }
+
+    fun setAssistQuestion(text: String) = updateAssist { it.copy(question = text.take(MAX_PROMPT)) }
+
+    fun setAssistIntent(text: String) = updateAssist { it.copy(intent = text.take(MAX_PROMPT)) }
+
+    fun setAssistRequest(text: String) = updateAssist { it.copy(request = text.take(MAX_PROMPT)) }
+
+    fun setAssistTasks(text: String) = updateAssist { it.copy(tasks = text.take(MAX_TASKS_TEXT), split = null) }
+
+    /** Reply drafts are written as this member. Shared with statistics' "Which one is you?". */
+    fun setAssistMe(alias: Alias?) {
+        me = alias
+        updateAssist { it.copy(me = alias) }
+        _state.update { it.copy(stats = it.stats?.copy(me = alias), find = it.find?.copy(me = alias)) }
+    }
+
+    /** Takes a member out of (or back into) the work split. */
+    fun toggleAssistExcluded(alias: Alias) = updateAssist {
+        it.copy(excluded = if (alias in it.excluded) it.excluded - alias else it.excluded + alias, split = null)
+    }
+
+    /** Stops the reply being written; what has streamed so far is dropped. */
+    fun stopAssist() {
+        assistModel?.cancel()
+        assistJob?.cancel()
+        assistJob = null
+        updateAssist { it.copy(running = false, streaming = "", progress = null) }
+    }
+
+    /**
+     * Shares the typed tasks by activity in the chosen period. Exact and
+     * instant: no model needed (ADR 0019), so it works before one is installed.
+     */
+    fun shareWork() {
+        val view = _state.value.assist ?: return
+        val tasks = WorkShare.tasks(view.tasks)
+        if (tasks.isEmpty() || view.running) return
+        val id = sessionId
+        viewModelScope.launch {
+            val input = assistInput()
+            if (id != sessionId) return@launch
+            if (input == null) {
+                updateAssist { it.copy(needsCheck = true) }
+                return@launch
+            }
+            val split = withContext(work) {
+                val all = input.messages.mapNotNullTo(LinkedHashSet()) { it.senderAlias }.toList()
+                WorkShare.split(tasks, WorkShare.activity(all, input.within(view.period).messages), view.excluded)
+            }
+            updateAssist { it.copy(split = split, announcement = null) }
+        }
+    }
+
+    /** Runs the current tab with the model. One run at a time. */
+    fun runAssist() {
+        val view = _state.value.assist ?: return
+        val model = assistModel ?: return
+        if (view.running) return
+        val ready = when (view.tab) {
+            AssistTab.ASK -> view.question.isNotBlank()
+            AssistTab.TIMETABLE -> view.request.isNotBlank()
+            AssistTab.SHARE -> view.split != null
+            AssistTab.DECISIONS, AssistTab.REPLY -> true
+        }
+        if (!ready) return
+        val id = sessionId
+        updateAssist { it.copy(running = true, streaming = "", progress = null, failed = false) }
+        assistJob = viewModelScope.launch {
+            val input = assistInput()
+            if (id != sessionId) return@launch
+            if (input == null) {
+                updateAssist { it.copy(running = false, needsCheck = true) }
+                return@launch
+            }
+            val assistant = Assistant(generatorOf(model))
+            val onPiece: (String) -> Unit = { piece ->
+                if (id == sessionId) updateAssist { it.copy(streaming = it.streaming + piece) }
+            }
+            try {
+                val change: (AssistView) -> AssistView = withContext(work) {
+                    val messages = input.within(view.period).messages
+                    when (view.tab) {
+                        AssistTab.ASK -> {
+                            val answer = assistant.ask(messages, view.question, view.names, onPiece)
+                            ({ v: AssistView -> v.copy(answer = answer) })
+                        }
+
+                        AssistTab.DECISIONS -> {
+                            val timeline = assistant.decisions(messages) { done, total ->
+                                if (id == sessionId) updateAssist { it.copy(progress = done to total) }
+                            }
+                            ({ v: AssistView -> v.copy(timeline = timeline) })
+                        }
+
+                        AssistTab.REPLY -> {
+                            val replies = assistant.replies(messages, view.intent, view.me, view.names, onPiece)
+                            ({ v: AssistView -> v.copy(replies = replies) })
+                        }
+
+                        AssistTab.TIMETABLE -> {
+                            val table = assistant.timetable(messages, view.request, view.names, onPiece)
+                            ({ v: AssistView -> v.copy(timetable = table) })
+                        }
+
+                        AssistTab.SHARE -> {
+                            val split = view.split ?: return@withContext { v: AssistView -> v }
+                            val text = assistant.announce(split, messages, onPiece)
+                            ({ v: AssistView -> v.copy(announcement = text) })
+                        }
+                    }
+                }
+                if (id != sessionId) return@launch
+                updateAssist { change(it).copy(running = false, streaming = "", progress = null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A native error from the model (out of memory, engine closed): say it failed, keep the app alive.
+                if (id == sessionId) {
+                    updateAssist { it.copy(running = false, streaming = "", progress = null, failed = true) }
+                }
+            }
+        }
+    }
+
+    /** The model as Assist uses it: the whole reply, streamed piece by piece to [onPiece]. */
+    private fun generatorOf(model: LocalModel) = TextGenerator { prompt, onPiece ->
+        val out = StringBuilder()
+        model.generate(prompt).collect { piece ->
+            out.append(piece)
+            onPiece(piece)
+        }
+        out.toString()
+    }
+
+    /** The analysis door for Assist: same rules as statistics (ADR 0017, ADR 0019). */
+    @OptIn(VerifiedWhenSaved::class)
+    private suspend fun assistInput(): AnalysisInput? {
+        val messages = openMessages() ?: return null
+        val saved = _state.value.saved
+        val conversation = verified
+        return when {
+            saved != null -> AnalysisInput.ofSaved(messages, needsReverification = saved.needsCheck)
+            conversation != null -> withContext(work) { AnalysisInput.of(conversation) }
+            else -> null
+        }
+    }
+
+    private fun updateAssist(change: (AssistView) -> AssistView) =
+        _state.update { s -> s.copy(assist = s.assist?.let(change)) }
+
     // ---- display-only ------------------------------------------------------
 
     fun setMode(mode: ViewMode) = updateView { it.copy(mode = mode) }
@@ -858,6 +1090,14 @@ class ImportViewModel(
 
             Screen.SavedChat -> {
                 closeSaved()
+                true
+            }
+
+            Screen.Assist -> {
+                // Leaving Assist frees the model; the results stay until the chat closes.
+                releaseAssistModel()
+                val previous = backStack.removeLastOrNull() ?: Screen.Home
+                _state.update { it.copy(screen = previous) }
                 true
             }
 
@@ -915,6 +1155,7 @@ class ImportViewModel(
 
     override fun onCleared() {
         discardSession()
+        releaseAssistModel()
     }
 
     // ---- helpers -------------------------------------------------------------
@@ -1004,5 +1245,7 @@ class ImportViewModel(
         private const val MAX_QUERY = 100
         private const val SAVED_PAGE = 500
         private const val CONTEXT_BEFORE = 5L
+        private const val MAX_PROMPT = 500
+        private const val MAX_TASKS_TEXT = 3_000
     }
 }

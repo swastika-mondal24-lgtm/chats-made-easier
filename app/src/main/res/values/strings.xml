@@ -494,4 +494,47 @@
     <string name="model_ms">%1$s ms</string>
     <string name="model_rate">Pieces of text per second</string>
     <string name="model_reply">Its answer</string>
+
+    <!-- Step 13: Assist (the on-device model on the open chat) -->
+    <string name="assist_open">Assist</string>
+    <string name="assist_kicker">Assist</string>
+    <string name="assist_tab_ask">Ask</string>
+    <string name="assist_tab_decisions">Decisions</string>
+    <string name="assist_tab_reply">Reply</string>
+    <string name="assist_tab_timetable">Timetable</string>
+    <string name="assist_tab_share">Share work</string>
+    <string name="assist_period">Read messages from</string>
+    <string name="assist_loading">Loading the model on this phone. This takes a few seconds.</string>
+    <string name="assist_no_model">No model is set up yet. Ask, Decisions, Reply and Timetable need one. Share work does not.</string>
+    <string name="assist_set_up">Set up the model</string>
+    <string name="assist_load_failed">The model could not load. Close other apps and try again, or check it on the model screen.</string>
+    <string name="assist_needs_check">This saved chat needs checking again before the model may read it. Open it and run the checks.</string>
+    <string name="assist_ask_hint">Ask about this chat, in English, Hindi or Hinglish</string>
+    <string name="assist_ask_run">Ask</string>
+    <string name="assist_decisions_note">Finds what the group agreed: plans, dates fixed, who does what, money settled. A long period takes longer.</string>
+    <string name="assist_decisions_run">Find decisions</string>
+    <string name="assist_reply_hint">What should the reply say? Optional, for example: I will be late</string>
+    <string name="assist_reply_run">Draft replies</string>
+    <string name="assist_timetable_hint">What timetable? For example: exam study plan for next week</string>
+    <string name="assist_timetable_run">Make timetable</string>
+    <string name="assist_tasks_hint">One task per line</string>
+    <string name="assist_share_who">Who can take tasks (tap to leave someone out)</string>
+    <string name="assist_share_run">Share out by activity</string>
+    <string name="assist_announce_run">Write a message announcing it</string>
+    <string name="assist_activity">Days active: %1$s · Messages: %2$s</string>
+    <string name="assist_no_tasks">No task this time.</string>
+    <string name="assist_inactive">Wrote nothing in this period, so no tasks: %1$s</string>
+    <string name="assist_unassigned">Nobody was active in this period. Pick a longer period.</string>
+    <string name="assist_progress">Parts read: %1$s of %2$s</string>
+    <string name="assist_stop">Stop</string>
+    <string name="assist_failed">The model stopped with an error. Try again, or pick a shorter period.</string>
+    <string name="assist_nothing_to_read">No messages to read in this period.</string>
+    <string name="assist_read_count">Messages the model read: %1$s</string>
+    <string name="assist_sources">From these messages (tap to open)</string>
+    <string name="assist_decisions_partial">Covers messages from %1$s. Pick a shorter period to read all of it.</string>
+    <string name="assist_decisions_none">No decisions found in this period.</string>
+    <string name="assist_copy">Copy</string>
+    <string name="assist_copy_all">Copy all</string>
+    <string name="assist_suggested">Suggested</string>
+    <string name="assist_note">Runs only on this phone. The model reads masked text; names are put back on your screen. It can be wrong, so check important answers against the messages.</string>
 </resources>

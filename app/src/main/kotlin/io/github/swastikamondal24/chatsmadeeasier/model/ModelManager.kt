@@ -1,6 +1,7 @@
 package io.github.swastikamondal24.chatsmadeeasier.model
 
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.LocalModel
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelSpec
 import java.io.InputStream
 
@@ -39,6 +40,13 @@ interface ModelManager {
 
     /** Loads the model, answers one fixed synthetic prompt, closes it. Null if it could not run. */
     suspend fun speedCheck(): SpeedResult?
+
+    /**
+     * Step 13: loads the installed model and keeps it loaded until the caller
+     * closes it (the Assist screen holds it while open). Null when no model is
+     * installed or it could not load. Slow (seconds) and uses hundreds of MB.
+     */
+    suspend fun load(): LocalModel? = null
 
     companion object {
         val NONE: ModelManager = object : ModelManager {

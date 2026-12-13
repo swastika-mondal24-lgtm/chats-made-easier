@@ -5,6 +5,7 @@ import android.os.StatFs
 import android.os.storage.StorageManager
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.LiteRtRuntime
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.LocalModel
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelRuntime
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelSpec
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelStore
@@ -78,5 +79,11 @@ class AppModelManager(
                 )
             }
         }.getOrNull()
+    }
+
+    override suspend fun load(): LocalModel? = withContext(Dispatchers.Default) {
+        val spec = store.installed() ?: return@withContext null
+        // A failed load (old GPU driver, file damaged after install) is reported as "could not load".
+        runCatching { runtime.load(store.fileOf(spec)) }.getOrNull()
     }
 }

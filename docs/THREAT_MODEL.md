@@ -59,6 +59,7 @@ any public release.
 | T16 | Compromised build dependency or CI action | 5 | Versions pinned in one catalog, Gradle wrapper checksum, CI actions pinned to commit SHAs, read-only CI token | 0 |
 | T17 | Debug-only code (Ollama engine, verbose logs) ships in release | 2, 4 | Debug engines in debug-only modules; release build checks | 2 |
 | T31 | A swapped, corrupted or malicious model file is run, or the model library adds network access | 3 | Size and SHA-256 pinned per model, checked before the file is kept; refused files deleted; CI fails if any permission (INTERNET included) appears in the APK; models get masked text only (ADR 0018) | 1 |
+| T32 | The model leaks names or originals through prompts, or its output is trusted blindly | 3 | Prompts are built only from AnalysisInput (masked); typed member names become tags first; names restored only on screen and in copies; citations outside the prompt removed; work split computed in code; copies marked sensitive; model closed when Assist closes (ADR 0019) | 1 |
 
 ## Out of scope
 

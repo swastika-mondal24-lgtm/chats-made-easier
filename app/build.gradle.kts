@@ -73,6 +73,8 @@ dependencies {
     implementation(project(":core:storage"))
     implementation(project(":core:analysis"))
     implementation(project(":core:llm"))
+    // Step 13: prompts, context picking and result checks for Assist.
+    implementation(project(":core:assist"))
 
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
