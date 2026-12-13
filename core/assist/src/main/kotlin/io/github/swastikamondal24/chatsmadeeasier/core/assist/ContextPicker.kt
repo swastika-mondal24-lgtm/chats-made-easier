@@ -23,7 +23,10 @@ import kotlin.math.ln
  *    frequency, ln((N + 1) / (df + 0.5)), so "exam" outweighs "ok". (Python:
  *    the idf part of scikit-learn's TfidfVectorizer.)
  * 3. Question type: "when" questions favour messages with a date or time,
- *    "how much" questions messages with an amount, "link" questions links.
+ *    "how much" questions messages with an amount, "link" questions links,
+ *    "file" questions shared files. Links and files are also listed when no
+ *    topic word matches them: in the chat a link is only a tag (URL_3), so
+ *    "send the drive link" cannot match it by its words.
  * 4. Best messages first, each with two neighbours either side, because "ok
  *    done" only makes sense next to what it answers, then sorted by time.
  * If nothing matches (a "what happened" question), take the newest messages.
@@ -37,6 +40,9 @@ object ContextPicker {
     private const val MAX_HITS = 30
     private const val NEIGHBOURS = 2
     private const val INTENT_BOOST = 1.0
+
+    /** A link or file with no topic word, for a "links" or "files" question: after the topic matches. */
+    private const val LIST_SCORE = 0.5
     private const val RECENCY_BOOST = 0.05
 
     /** Question words that carry no topic: English, Hinglish and Hindi. */
@@ -47,9 +53,11 @@ object ContextPicker {
             "can could should tell about give list show please summarise summarize summary overview update updates " +
             "chat group message messages said say says decide decided anyone someone everyone there here " +
             "happened happen latest recent new last get got going know " +
+            "send sent share shared find need want " +
             "hai hain tha thi the kya kyu kyun kaise kab kahan kaun kisne kisko kitna kitne kitni nahi haan ki ka ke " +
             "ko se me mein main mai hum tum aap bhi toh to ye yeh wo woh par pe aur ya ek kar karo kuch sab bata " +
             "batao bolo hua hui hue tha raha rahi rahe wala wali " +
+            "bhejo bhej bhejna bhejdo chahiye dikhao dikha dedo dena " +
             "\u0915\u094D\u092F\u093E \u0939\u0948 \u0915\u093F \u0915\u093E \u0915\u0947 \u0915\u094B " +
             "\u0938\u0947 \u092E\u0947\u0902 \u0928\u0947 \u0925\u093E \u0915\u092C \u0915\u094C\u0928 " +
             "\u0915\u093F\u0938\u0928\u0947 \u0915\u093F\u0924\u0928\u093E \u0939\u0941\u0906"
@@ -84,14 +92,18 @@ object ContextPicker {
         for (group in SYNONYMS) for (word in group) put(word, group)
     }
 
-    private enum class Intent { WHEN, MONEY, LINK }
+    private enum class Intent { WHEN, MONEY, LINK, FILE }
 
     private val INTENT_WORDS: Map<String, Intent> = buildMap {
         "when kab date dates time timing timings baje day din schedule \u0915\u092C \u092C\u091C\u0947"
             .split(' ').forEach { put(it, Intent.WHEN) }
         "much kitna kitne kitni cost price money paise paisa rs amount budget kharcha \u0915\u093F\u0924\u0928\u093E"
             .split(' ').forEach { put(it, Intent.MONEY) }
-        "link links url website site".split(' ').forEach { put(it, Intent.LINK) }
+        "link links url urls website websites site sites".split(' ').forEach { put(it, Intent.LINK) }
+        (
+            "file files attachment attachments attached document documents doc docs pdf pdfs ppt pptx " +
+                "photo photos image images pic pics picture pictures video videos media"
+            ).split(' ').forEach { put(it, Intent.FILE) }
     }
 
     /** One thing the question asks about: a tag, or a word with all its accepted variants. */
@@ -118,9 +130,15 @@ object ContextPicker {
         return out
     }
 
-    /** Question-type words that are not topics themselves. */
-    private val INTENT_ONLY =
-        setOf("when", "kab", "much", "time", "timing", "date", "baje", "link", "url", "\u0915\u092C")
+    /**
+     * Question-type words that are not topics themselves. "pdf" or "photo"
+     * stay topics too: a file's name can contain them ("Notes.pdf").
+     */
+    private val INTENT_ONLY = setOf(
+        "when", "kab", "much", "time", "timing", "date", "baje", "\u0915\u092C",
+        "link", "links", "url", "urls", "website", "websites", "site", "sites",
+        "file", "files", "attachment", "attachments", "attached", "document", "documents", "media"
+    )
 
     private fun intents(question: String): Set<Intent> =
         Words.of(question).mapNotNull { INTENT_WORDS[it.lowercase()] }.toSet()
@@ -139,7 +157,10 @@ object ContextPicker {
         val intents = intents(question) + if (preferDates) setOf(Intent.WHEN) else emptySet()
         if (concepts.isEmpty() && intents.isEmpty()) return recent(messages, budget)
 
-        val textIndexes = messages.indices.filter { messages[it].kind == MessageKind.TEXT }
+        // Shared files count too: their names ("Physics notes.pdf") are words a question can match.
+        val textIndexes = messages.indices.filter {
+            messages[it].kind == MessageKind.TEXT || messages[it].kind == MessageKind.MEDIA_OMITTED
+        }
         if (textIndexes.isEmpty()) return recent(messages, budget)
         val index = ConceptIndex(concepts)
         val hits = HashMap<Int, BooleanArray>()
@@ -154,13 +175,22 @@ object ContextPicker {
         val n = textIndexes.size
         val weight = DoubleArray(concepts.size) { c -> if (df[c] == 0) 0.0 else ln((n + 1.0) / (df[c] + 0.5)) }
 
+        val listing = Intent.LINK in intents || Intent.FILE in intents
         val scored = ArrayList<Pair<Int, Double>>()
         for (i in textIndexes) {
             val found = hits[i]
             var score = found?.withIndex()?.sumOf { (c, yes) -> if (yes) weight[c] else 0.0 } ?: 0.0
-            // A "when" question about the exam wants exam messages with a date first;
-            // with no topic words at all, the question type alone decides.
-            if (score > 0.0 || concepts.isEmpty()) score += intentBoost(messages[i].maskedText, intents)
+            val boost = intentBoost(messages[i], intents)
+            score += when {
+                // A "when" question about the exam wants exam messages with a date first;
+                // with no topic words at all, the question type alone decides.
+                score > 0.0 || concepts.isEmpty() -> boost
+
+                // "Send the drive link": the link is a tag, so list every link after the topic matches.
+                listing && listed(messages[i], intents) -> LIST_SCORE
+
+                else -> 0.0
+            }
             if (score <= 0.0) continue
             scored += i to score + RECENCY_BOOST * i / messages.size
         }
@@ -195,13 +225,19 @@ object ContextPicker {
         return ChatContext(chosen.map { messages[it] })
     }
 
-    private fun intentBoost(text: String, intents: Set<Intent>): Double {
+    private fun intentBoost(m: AnalysisMessage, intents: Set<Intent>): Double {
+        val text = m.maskedText
         var boost = 0.0
         if (Intent.WHEN in intents && Signals.hasDate(text)) boost += INTENT_BOOST
         if (Intent.MONEY in intents && Signals.hasMoney(text)) boost += INTENT_BOOST
         if (Intent.LINK in intents && Signals.hasLink(text)) boost += INTENT_BOOST
+        if (Intent.FILE in intents && ChatContext.isFile(m)) boost += INTENT_BOOST
         return boost
     }
+
+    /** Has the link or file that a "links" or "files" question asks for. */
+    private fun listed(m: AnalysisMessage, intents: Set<Intent>): Boolean =
+        (Intent.LINK in intents && Signals.hasLink(m.maskedText)) || (Intent.FILE in intents && ChatContext.isFile(m))
 
     /** The newest messages that fit in [budget], oldest first. For reply drafts and "what's new". */
     fun recent(messages: List<AnalysisMessage>, budget: Int = BUDGET, max: Int = Int.MAX_VALUE): ChatContext {

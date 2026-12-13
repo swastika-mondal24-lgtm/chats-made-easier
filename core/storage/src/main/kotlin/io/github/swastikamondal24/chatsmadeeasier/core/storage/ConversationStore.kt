@@ -104,7 +104,7 @@ enum class StoreError {
     IO_ERROR
 }
 
-/** One saved chat in the list. No real names: the title is masked. */
+/** One saved chat in the list. [maskedTitle] has no real names; [customName] is the person's own words. */
 data class SavedConversation(
     val chatId: ChatId,
     val maskedTitle: String,
@@ -112,8 +112,12 @@ data class SavedConversation(
     val messageCount: Int,
     val participantCount: Int,
     /** True if parser, masking or scanner changed since it was verified; check again before analysis. */
-    val needsReverification: Boolean
-)
+    val needsReverification: Boolean,
+    /** The name the person gave the chat (step 13c), or null. Screen only. */
+    val customName: String? = null
+) {
+    override fun toString(): String = "SavedConversation($chatId, messages=$messageCount, named=${customName != null})"
+}
 
 /** One stored message, as read back. Masked text only. */
 data class StoredMessage(
@@ -184,15 +188,28 @@ class ConversationStore(private val storage: SavedChatStorage) {
      * the screen (step 9b, ADR 0015). Only aliases that send messages in
      * [conversation] are kept; anything else is dropped. A stored name is
      * never overwritten by a later import.
+     *
+     * [shownValues] (step 13c, ADR 0021): names of people mentioned and links,
+     * by alias, for the screen. Only PERSON and URL aliases that appear in
+     * [conversation] are kept; every other family (phone, email, ID, secret)
+     * is dropped here, whatever the caller passes.
+     *
+     * [chatName]: the person's own name for the chat, or null for the default title.
      */
     suspend fun save(
         ticket: SaveTicket,
         conversation: VerifiedConversation,
         replace: Boolean = false,
-        memberNames: Map<Alias, String> = emptyMap()
+        memberNames: Map<Alias, String> = emptyMap(),
+        shownValues: Map<Alias, String> = emptyMap(),
+        chatName: String? = null
     ): SaveResult {
-        val names = cleanNames(conversation, memberNames)
-        val result = guarded { db -> Outcome.Ok(saveLocked(db, ticket, conversation, replace, names)) }
+        val extras = Extras(
+            names = cleanNames(conversation, memberNames),
+            values = cleanValues(conversation, shownValues),
+            chatName = cleanChatName(chatName)
+        )
+        val result = guarded { db -> Outcome.Ok(saveLocked(db, ticket, conversation, replace, extras)) }
         return when (result) {
             is Outcome.Ok -> result.value
             is Outcome.Error -> SaveResult.Failed(result.error)
@@ -216,6 +233,29 @@ class ConversationStore(private val storage: SavedChatStorage) {
         Outcome.Ok(db.conversationDao().participantNames(chatId.value).associate { Alias(it.alias) to it.displayName })
     }
 
+    /**
+     * Names of people mentioned and links of a saved chat, by alias (screen
+     * only; ADR 0021). Members' names come from [memberNames]. Empty for chats
+     * saved before step 13c until another export is added.
+     */
+    suspend fun shownValues(chatId: ChatId): Outcome<Map<Alias, String>> = guarded { db ->
+        Outcome.Ok(
+            db.conversationDao().shownValues(chatId.value)
+                .filter { Alias.PATTERN.matches(it.alias) }
+                .associate { Alias(it.alias) to it.value }
+        )
+    }
+
+    /**
+     * Gives a saved chat the person's own name; blank or null goes back to the
+     * default title. False when the chat does not exist. Not a new revision:
+     * a rename never makes a save that is being prepared fail.
+     */
+    suspend fun rename(chatId: ChatId, name: String?): Outcome<Boolean> = guarded { db ->
+        val clean = cleanChatName(name)
+        Outcome.Ok(db.withWriteTransaction { db.conversationDao().setCustomName(chatId.value, clean) } > 0)
+    }
+
     /** The saved chats, newest first, updated live. Collect only while storage is open. */
     suspend fun conversations(): Outcome<Flow<List<SavedConversation>>> = guarded { db ->
         val current = ImportPipeline.CURRENT_VERSIONS
@@ -229,7 +269,8 @@ class ConversationStore(private val storage: SavedChatStorage) {
                         r.messageCount,
                         r.participantCount,
                         needsReverification = r.parserVersion < current.parser || r.engineVersion < current.engine ||
-                            r.scannerVersion < current.scanner
+                            r.scannerVersion < current.scanner,
+                        customName = r.customName
                     )
                 }
             }
@@ -324,8 +365,9 @@ class ConversationStore(private val storage: SavedChatStorage) {
         ticket: SaveTicket,
         conversation: VerifiedConversation,
         replace: Boolean,
-        names: Map<String, String>
+        extras: Extras
     ): SaveResult {
+        val names = extras.names
         val dao = db.conversationDao()
         if (dao.batchCount(ticket.batchId) > 0) return SaveResult.NotSaved(SavePreview.AlreadyImported)
         val planned = when (val p = plan(db, ticket, conversation)) {
@@ -354,7 +396,8 @@ class ConversationStore(private val storage: SavedChatStorage) {
                         createdAt = now, updatedAt = now, revision = 0, storageMode = "SAVED",
                         messageCount = 0, participantCount = 0, parserVersion = versions.parser,
                         engineVersion = versions.engine, scannerVersion = versions.scanner,
-                        verificationStatus = "VERIFIED", digestSecret = ticket.secret
+                        verificationStatus = "VERIFIED", digestSecret = ticket.secret,
+                        customName = extras.chatName
                     )
                 )
 
@@ -364,10 +407,13 @@ class ConversationStore(private val storage: SavedChatStorage) {
                     dao.deleteMessages(id)
                     dao.deleteParticipants(id)
                     dao.deleteFindingCounts(id)
+                    // Values of messages that are gone go with them; the new export brings its own.
+                    dao.deleteShownValues(id)
                 }
 
                 Mode.APPEND -> Unit
             }
+            if (mode != Mode.NEW && extras.chatName != null) dao.setCustomName(id, extras.chatName)
 
             // Participants: everyone who sends in the stored part, in order of first appearance.
             val known = existingParticipants.map { it.alias }.toMutableSet()
@@ -381,6 +427,12 @@ class ConversationStore(private val storage: SavedChatStorage) {
             for (p in existingParticipants) {
                 names[p.alias]?.let { dao.setDisplayNameIfMissing(id, p.alias, it) }
             }
+
+            // Names of people mentioned and links. Aliases are stable across imports of one chat
+            // (alias_keys), so a value already stored for an alias is the same value: keep it.
+            dao.insertShownValuesIfNew(
+                extras.values.map { (alias, value) -> ShownValueEntity(id, alias.value, kindOf(alias), value) }
+            )
 
             dao.insertAliasKeysIfNew(
                 conversation.aliasDigests.map {
@@ -445,13 +497,41 @@ class ConversationStore(private val storage: SavedChatStorage) {
 
     private enum class Mode { NEW, APPEND, REPLACE }
 
+    /** What a save stores besides messages: names, values and the chat's own name, already cleaned. */
+    private class Extras(val names: Map<String, String>, val values: Map<Alias, String>, val chatName: String?)
+
+    /**
+     * Keeps only names of people (PERSON) and links (URL) whose tag appears in
+     * [conversation]'s messages, minus members (their names are in participants).
+     * Trims and bounds them; a link too long to keep whole is dropped, not cut.
+     */
+    private fun cleanValues(conversation: VerifiedConversation, values: Map<Alias, String>): Map<Alias, String> {
+        if (values.isEmpty()) return emptyMap()
+        val senders = conversation.messages.mapNotNullTo(HashSet()) { it.senderAlias }
+        val present = HashSet<String>()
+        for (m in conversation.messages) TAG.findAll(m.maskedText).forEach { present += it.value }
+        val out = LinkedHashMap<Alias, String>()
+        for ((alias, raw) in values) {
+            if (alias in senders || alias.value !in present) continue
+            val value = raw.trim()
+            if (value.isEmpty()) continue
+            when (alias.category) {
+                PERSON -> out[alias] = bounded(value, MAX_NAME_CHARS)
+                URL -> if (value.length <= MAX_LINK_CHARS) out[alias] = value
+            }
+        }
+        return out
+    }
+
+    private fun kindOf(alias: Alias): String = if (alias.category == URL) "LINK" else "NAME"
+
     /** Keeps names only for aliases that send messages in [conversation]; trims and bounds them. */
     private fun cleanNames(conversation: VerifiedConversation, names: Map<Alias, String>): Map<String, String> {
         if (names.isEmpty()) return emptyMap()
         val senders = conversation.messages.mapNotNullTo(HashSet()) { it.senderAlias }
         return names.entries
             .filter { (alias, name) -> alias in senders && name.isNotBlank() }
-            .associate { (alias, name) -> alias.value to name.trim().take(MAX_NAME_CHARS) }
+            .associate { (alias, name) -> alias.value to bounded(name.trim(), MAX_NAME_CHARS) }
     }
 
     /** Thrown inside the transaction to roll it back. */
@@ -479,7 +559,24 @@ class ConversationStore(private val storage: SavedChatStorage) {
     private companion object {
         const val MAX_PAGE = 500
         const val MAX_NAME_CHARS = 200
+        const val MAX_LINK_CHARS = 2_048
+        const val MAX_CHAT_NAME_CHARS = 80
         const val CHUNK = 1_000
+        const val PERSON = "PERSON"
+        const val URL = "URL"
+        val TAG = Regex("\\b[A-Z]+_[1-9][0-9]{0,5}\\b")
+        private val SPACES = Regex("\\s+")
+
+        /** The person's name for a chat on one line, at most [MAX_CHAT_NAME_CHARS]; blank means none. */
+        fun cleanChatName(name: String?): String? =
+            name?.let { bounded(SPACES.replace(it, " ").trim(), MAX_CHAT_NAME_CHARS) }?.ifBlank { null }
+
+        /** At most [max] characters, never ending in half of an emoji (a UTF-16 surrogate pair). */
+        fun bounded(text: String, max: Int): String {
+            if (text.length <= max) return text
+            val cut = if (Character.isHighSurrogate(text[max - 1])) max - 1 else max
+            return text.substring(0, cut).trimEnd()
+        }
 
         /** "Chat with PERSON_1, PERSON_2 and 3 others": built from aliases only. */
         fun titleFor(senders: List<Alias>): String {

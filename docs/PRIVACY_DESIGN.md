@@ -313,3 +313,28 @@ Design in [ADR 0018](adr/0018-on-device-model.md).
   used, runs on the phone too and receives tags, never names.
 - No per-person "mood score" is stored or compared over time.
 
+## Names, links, "Keep as it is" and chat names (Phase 2, step 13c)
+
+- **What answers may show.** Answers, search results and saved chats put
+  back names of people (members and people mentioned) and links over their
+  tags, on screen and in copies only. One function decides this,
+  `LocalDisplay.namesAndLinks`; phone numbers, emails, ID numbers, payment
+  IDs and secrets are never included and stay tags. The model still receives
+  only tags.
+- **What saved chats keep.** By the owner's choice ("Keep links and names"),
+  a saved chat also keeps the names of people mentioned and the links, in the
+  `shown_values` table: encrypted with the chat, deleted with it, bounded in
+  length, and limited by the store itself to PERSON and URL tags that appear
+  in the saved messages. Members' names stay where they were (ADR 0015).
+- **Opening a link.** The Links list shows each link whole. Open hands only
+  http and https links to the phone's browser; the app itself still has no
+  internet permission and fetches nothing. Other links can only be copied.
+- **"Keep as it is".** The person may keep flagged text as written. It is
+  then part of the masked text that is saved and analysed on the phone. For
+  passwords, OTPs, card, bank and ID numbers the app asks a second time and
+  says this plainly. Kept text is counted (`keptAsIs`) and included in the
+  person-approved count of the conversation. Any future feature that sends
+  text off the phone must scan it again first (ADR 0021).
+- **Chat names.** The person's own name for a saved chat is their words and
+  may contain a real name: it is stored encrypted with the chat, shown on
+  this phone only, never sent to analysis, and deleted with the chat.

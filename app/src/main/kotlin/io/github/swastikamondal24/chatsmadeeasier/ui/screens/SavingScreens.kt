@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ import io.github.swastikamondal24.chatsmadeeasier.R
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.MessageKind
 import io.github.swastikamondal24.chatsmadeeasier.importing.Destination
+import io.github.swastikamondal24.chatsmadeeasier.importing.MAX_CHAT_NAME_CHARS
 import io.github.swastikamondal24.chatsmadeeasier.importing.SavePlan
 import io.github.swastikamondal24.chatsmadeeasier.importing.SaveView
 import io.github.swastikamondal24.chatsmadeeasier.importing.SavedChatView
@@ -45,6 +47,7 @@ import io.github.swastikamondal24.chatsmadeeasier.importing.SavedMessage
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShelfView
 import io.github.swastikamondal24.chatsmadeeasier.importing.ViewPrefs
 import io.github.swastikamondal24.chatsmadeeasier.ui.Labels
+import io.github.swastikamondal24.chatsmadeeasier.ui.LinkRow
 import io.github.swastikamondal24.chatsmadeeasier.ui.ShownValue
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppCard
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.Muted
@@ -145,7 +148,9 @@ fun SaveScreen(
     onReplace: () -> Unit,
     onSeparate: () -> Unit,
     onOpenSaved: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Step 13c: the person's own name for a new saved chat. */
+    onName: (String) -> Unit = {}
 ) {
     var confirmReplace by remember { mutableStateOf(false) }
     val colors = LocalAppColors.current
@@ -192,8 +197,28 @@ fun SaveScreen(
                     }
                 }
             }
+            // Step 13c: a new chat can have the person's own name instead of the members' names.
+            if (save.plan is SavePlan.New && save.failure == null) {
+                OutlinedTextField(
+                    value = save.chatName,
+                    onValueChange = { onName(it.take(MAX_CHAT_NAME_CHARS)) },
+                    label = { Text(stringResource(R.string.save_name_label)) },
+                    placeholder = if (save.defaultTitle.isNotBlank()) {
+                        { Text(save.defaultTitle) }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_name")
+                )
+                Muted(stringResource(R.string.save_name_note))
+            }
             Muted(stringResource(R.string.save_masked_only))
             if (save.names > 0) Muted(pluralStringResource(R.plurals.save_names, save.names, save.names))
+            if (save.links > 0) Muted(pluralStringResource(R.plurals.save_links, save.links, save.links))
             if (save.leftOut > 0) Muted(pluralStringResource(R.plurals.save_left_out, save.leftOut, save.leftOut))
         }
         Column(Modifier.padding(Spacing.screen), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -251,7 +276,8 @@ private fun PlanTitle(text: String) {
 /**
  * One saved chat: masked text from encrypted storage, read 500 messages at a
  * time as the list scrolls. Member names (saved by the person's choice) show
- * who wrote what; other tags have no stored value.
+ * who wrote what; since step 13c names of people mentioned and links show
+ * over their tags too. Phone numbers, emails and IDs have no stored value.
  */
 @Composable
 fun SavedChatScreen(
@@ -267,15 +293,19 @@ fun SavedChatScreen(
     onStatistics: () -> Unit = {},
     search: SearchActions = SearchActions(),
     /** Step 13: Assist; null hides it. */
-    onAssist: (() -> Unit)? = null
+    onAssist: (() -> Unit)? = null,
+    /** Step 13c: the person's own name for the chat; blank goes back to the default. */
+    onRename: (String) -> Unit = {}
 ) {
     val textColors = rememberTextColors()
     val dayFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
     val timeFormat = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     val listState = rememberLazyListState()
     var confirmDelete by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<String?>(null) }
     val names = saved.names
-    val lookup: (Alias) -> ShownValue? = { alias -> ShownValue(names[alias], secret = false) }
+    val values = saved.values
+    val lookup: (Alias) -> ShownValue? = { alias -> ShownValue(values[alias], secret = false) }
     // Load the next page when the last rows come into view.
     val nearEnd by remember {
         derivedStateOf {
@@ -312,7 +342,7 @@ fun SavedChatScreen(
                 QuietButton(stringResource(R.string.assist_open), onAssist, Modifier.testTag("open_assist"))
             }
             Row(Modifier.weight(1f)) {}
-            if (names.isNotEmpty()) {
+            if (values.isNotEmpty()) {
                 QuietButton(
                     stringResource(if (view.revealAll) R.string.hide_all else R.string.show_names),
                     { onRevealAll(!view.revealAll) },
@@ -330,7 +360,14 @@ fun SavedChatScreen(
         ) {
             item(key = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    ScreenTitle(title)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ScreenTitle(title, Modifier.weight(1f))
+                        QuietButton(
+                            stringResource(R.string.saved_rename),
+                            { renaming = saved.customName.orEmpty() },
+                            Modifier.testTag("rename_saved")
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (saved.total > 0) {
                             Muted(
@@ -348,7 +385,7 @@ fun SavedChatScreen(
                         }
                     }
                     Muted(
-                        stringResource(if (names.isEmpty()) R.string.saved_masked_note else R.string.saved_names_note)
+                        stringResource(if (values.isEmpty()) R.string.saved_masked_note else R.string.saved_names_note)
                     )
                 }
             }
@@ -407,17 +444,49 @@ fun SavedChatScreen(
             onDismissRequest = { onAlias(null) },
             title = { Text(inspecting.value) },
             text = {
-                val name = names[inspecting]
-                if (name != null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                        Text(name, style = MaterialTheme.typography.titleMedium)
+                val value = values[inspecting]
+                when {
+                    value == null -> Muted(stringResource(R.string.alias_not_saved))
+
+                    // Step 13c: a saved link, whole, with Copy and Open.
+                    inspecting.category == "URL" -> LinkRow(value)
+
+                    else -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                        Text(value, style = MaterialTheme.typography.titleMedium)
                         Muted(stringResource(R.string.saved_names_note))
                     }
-                } else {
-                    Muted(stringResource(R.string.alias_not_saved))
                 }
             },
             confirmButton = { TextButton(onClick = { onAlias(null) }) { Text(stringResource(R.string.close)) } }
+        )
+    }
+    renaming?.let { draft ->
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(stringResource(R.string.saved_rename_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { renaming = it.replace('\n', ' ').take(MAX_CHAT_NAME_CHARS) },
+                        label = { Text(stringResource(R.string.save_name_label)) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("rename_field")
+                    )
+                    Muted(stringResource(R.string.saved_rename_note))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    renaming = null
+                    onRename(draft)
+                }) { Text(stringResource(R.string.saved_rename_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.cancel)) }
+            }
         )
     }
     if (confirmDelete) {

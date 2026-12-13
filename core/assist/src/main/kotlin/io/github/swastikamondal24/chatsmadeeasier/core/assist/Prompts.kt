@@ -24,8 +24,9 @@ object Prompts {
     private const val HOW_TO_READ =
         "Each chat line is: [number] time sender: message. Lines starting with ## give the date. " +
             "People are hidden as tags like PERSON_2; phone numbers, links and emails as tags like PHONE_1 or " +
-            "URL_3. Copy tags exactly and never guess who they are. The chat may mix English, Hindi and Hinglish " +
-            "(Hindi written in English letters)."
+            "URL_3. Copy tags exactly, like PERSON_2, and never guess who they are. A shared file shows as " +
+            "<file: name>; <media_omitted> is a photo, video or file that was not exported. The chat may mix " +
+            "English, Hindi and Hinglish (Hindi written in English letters)."
 
     fun ask(context: ChatContext, question: String, language: Language): String {
         val q = question.trim()
@@ -38,6 +39,8 @@ object Prompts {
             "- If plans changed, the latest message wins.\n" +
             "- Answer in 1 to 4 short sentences of plain text. No headings, no lists unless asked.\n" +
             "- After each fact, write the number of the message it comes from in brackets, like [12].\n" +
+            "- If asked for links or files, list every one that fits: its tag (like URL_3) or file name, " +
+            "then the message number.\n" +
             "- " + language.instruction + "\n\n" +
             "Question: " + q + "\n" +
             "Answer:"

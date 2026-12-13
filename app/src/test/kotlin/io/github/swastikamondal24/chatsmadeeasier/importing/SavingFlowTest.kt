@@ -52,6 +52,8 @@ class SavingFlowTest {
         var plan: SavePlan = SavePlan.New(0)
         var lastSaved: VerifiedConversation? = null
         var lastNames: Map<Alias, String> = emptyMap()
+        var lastExtras: SaveExtras? = null
+        val renamed = HashMap<ChatId, String>()
         var lastReplace = false
         val prepared = ArrayList<Destination>()
         val stored = HashMap<ChatId, List<SavedMessage>>()
@@ -84,20 +86,30 @@ class SavingFlowTest {
             prepared: PreparedSave,
             conversation: VerifiedConversation,
             replace: Boolean,
-            memberNames: Map<Alias, String>
+            extras: SaveExtras
         ): SaveOutcome {
             if (plan is SavePlan.NeedsChoice && !replace) return SaveOutcome.NotSaved(plan)
             if (plan is SavePlan.AlreadySaved || plan is SavePlan.NothingNew) return SaveOutcome.NotSaved(plan)
             lastSaved = conversation
-            lastNames = memberNames
+            lastNames = extras.memberNames
+            lastExtras = extras
             lastReplace = replace
             val id = (prepared.destination as? Destination.Existing)?.chatId ?: ChatId.random()
             stored[id] = conversation.messages.map {
                 SavedMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText)
             }
+            val title = extras.chatName ?: "Asha Rao, Ravi Kumar"
             list.value =
                 listOf(
-                    SavedChatSummary(id, "Asha Rao, Ravi Kumar", Instant.EPOCH, conversation.messages.size, 2, false)
+                    SavedChatSummary(
+                        id,
+                        title,
+                        Instant.EPOCH,
+                        conversation.messages.size,
+                        2,
+                        false,
+                        extras.chatName
+                    )
                 ) +
                 list.value.filter { it.chatId != id }
             return SaveOutcome.Saved(id, conversation.messages.size, 0, replace)
@@ -107,6 +119,22 @@ class SavingFlowTest {
             stored[chatId]?.filter { it.sequence >= fromSequence }?.take(limit)
 
         override suspend fun memberNames(chatId: ChatId) = lastNames
+
+        override suspend fun shownValues(chatId: ChatId) = lastExtras?.shownValues.orEmpty()
+
+        override suspend fun rename(chatId: ChatId, name: String): Boolean {
+            renamed[chatId] = name
+            list.value = list.value.map {
+                if (it.chatId !=
+                    chatId
+                ) {
+                    it
+                } else {
+                    it.copy(title = name.ifBlank { "Asha Rao, Ravi Kumar" }, customName = name.ifBlank { null })
+                }
+            }
+            return true
+        }
 
         override suspend fun allMessages(chatId: ChatId): List<AnalysisMessage>? = stored[chatId]?.map {
             AnalysisMessage(it.sequence, it.dateTime, it.senderAlias, it.kind, it.maskedText)
@@ -529,5 +557,53 @@ class SavingFlowTest {
         vm.runFind()
         advanceUntilIdle()
         assertEquals(1, vm.state.value.find!!.results!!.size)
+    }
+
+    // ---- step 13c: the chat's own name, links kept --------------------------
+
+    @Test fun `a new chat can get its own name, keeps its links, and can be renamed`() = runTest(dispatcher) {
+        val shelf = FakeShelf()
+        val vm = vm(shelf)
+        offer(vm, chat("notes are here https://example.com/r/physics", *clean))
+        vm.chooseDestination(Destination.NewChat)
+        advanceUntilIdle()
+        shelf.plan = SavePlan.New(clean.size + 1)
+        vm.openSave()
+        advanceUntilIdle()
+        val save = vm.state.value.save!!
+        assertEquals(1, save.links)
+        assertEquals("Asha Rao, Ravi Kumar", save.defaultTitle)
+
+        vm.setSaveName("  Physics group ")
+        vm.save()
+        advanceUntilIdle()
+        val extras = shelf.lastExtras!!
+        assertEquals("Physics group", extras.chatName)
+        assertEquals(listOf("https://example.com/r/physics"), extras.shownValues.values.toList())
+        assertTrue("members' names go with the members", extras.shownValues.keys.none { it in extras.memberNames })
+        val saved = vm.state.value.saved!!
+        assertEquals("Physics group", saved.title)
+        assertTrue("the open chat can show the link", "https://example.com/r/physics" in saved.values.values)
+
+        vm.renameSaved("Lab group")
+        advanceUntilIdle()
+        assertEquals("Lab group", shelf.renamed[saved.chatId])
+        assertEquals("Lab group", vm.state.value.saved!!.title)
+        assertEquals("Lab group", vm.state.value.saved!!.customName)
+    }
+
+    @Test fun `without a name the chat keeps the members' names as its title`() = runTest(dispatcher) {
+        val shelf = FakeShelf()
+        val vm = vm(shelf)
+        offer(vm, chat(*clean))
+        vm.chooseDestination(Destination.NewChat)
+        advanceUntilIdle()
+        shelf.plan = SavePlan.New(clean.size)
+        vm.openSave()
+        vm.setSaveName("   ")
+        vm.save()
+        advanceUntilIdle()
+        assertNull(shelf.lastExtras!!.chatName)
+        assertEquals("Asha Rao, Ravi Kumar", vm.state.value.saved!!.title)
     }
 }

@@ -206,6 +206,7 @@ fun InsightsScreen(session: SessionState, onDictionary: () -> Unit, onBack: () -
                     StatRow(stringResource(R.string.insights_excluded), decisions.excluded.toString())
                     StatRow(stringResource(R.string.insights_not_sensitive), decisions.markedNotSensitive.toString())
                     StatRow(stringResource(R.string.insights_confirmed), decisions.confirmedFlags.toString())
+                    StatRow(stringResource(R.string.insights_kept), decisions.keptAsIs.toString())
                     val open = session.review?.remaining ?: 0
                     StatRow(
                         stringResource(R.string.insights_open),

@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
  * (`ChatDatabase_Impl`) at build time, with all SQL checked against the
  * entities. Opened only by [EncryptedDatabaseOpener], always through SQLCipher.
  *
- * `exportSchema = true` writes schemas/\u2026/1.json, which is committed, so a
+ * `exportSchema = true` writes schemas/\u2026/<version>.json, which is committed, so a
  * reviewer sees every change to the table layout and each new version needs a
  * written migration. There is deliberately no destructive fallback: a schema
  * Room cannot migrate is an error, not a reason to wipe the person's data.
@@ -28,14 +28,17 @@ import kotlinx.coroutines.flow.Flow
         ImportBatchEntity::class,
         MessageEntity::class,
         AliasKeyEntity::class,
-        ScanFindingCountEntity::class
+        ScanFindingCountEntity::class,
+        ShownValueEntity::class
     ],
     version = ChatDatabase.SCHEMA_VERSION,
     exportSchema = true,
     // 1 -> 2 (step 9b) only adds the nullable participants.display_name column.
-    // Room generates that migration from the committed 1.json and 2.json and
-    // checks it at build time; existing rows keep a NULL name.
-    autoMigrations = [AutoMigration(from = 1, to = 2)]
+    // 2 -> 3 (step 13c) adds the nullable conversations.custom_name column and
+    // the new shown_values table. Room generates both migrations from the
+    // committed schema files and checks them at build time; existing rows keep
+    // NULL names and no stored values. Nothing is rewritten or deleted.
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)]
 )
 internal abstract class ChatDatabase : RoomDatabase() {
     abstract fun metaDao(): MetaDao
@@ -43,7 +46,7 @@ internal abstract class ChatDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
 
     companion object {
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
     }
 }
 
@@ -91,6 +94,20 @@ internal interface ConversationDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertFindingCounts(rows: List<ScanFindingCountEntity>)
 
+    /** Names of people mentioned and links (step 13c). A value already stored for an alias is kept. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertShownValuesIfNew(rows: List<ShownValueEntity>)
+
+    @Query("SELECT alias, value FROM shown_values WHERE chat_id = :chatId")
+    suspend fun shownValues(chatId: String): List<ShownValueRow>
+
+    @Query("DELETE FROM shown_values WHERE chat_id = :chatId")
+    suspend fun deleteShownValues(chatId: String)
+
+    /** The person's own name for a chat; null goes back to the default title. Not a new revision. */
+    @Query("UPDATE conversations SET custom_name = :name WHERE id = :chatId")
+    suspend fun setCustomName(chatId: String, name: String?): Int
+
     @Query("SELECT COUNT(*) FROM conversations")
     suspend fun conversationCount(): Int
 
@@ -109,7 +126,8 @@ internal interface ConversationDao {
             "(SELECT COUNT(*) FROM import_batches WHERE chat_id = :chatId) + " +
             "(SELECT COUNT(*) FROM messages WHERE chat_id = :chatId) + " +
             "(SELECT COUNT(*) FROM alias_keys WHERE chat_id = :chatId) + " +
-            "(SELECT COUNT(*) FROM scan_findings WHERE chat_id = :chatId)"
+            "(SELECT COUNT(*) FROM scan_findings WHERE chat_id = :chatId) + " +
+            "(SELECT COUNT(*) FROM shown_values WHERE chat_id = :chatId)"
     )
     suspend fun rowsBelongingTo(chatId: String): Int
 
@@ -183,8 +201,8 @@ internal interface ConversationDao {
 
     /** The chat list, newest first; Room re-runs it whenever a table it reads changes. */
     @Query(
-        "SELECT id, masked_title, updated_at, message_count, participant_count, parser_version, engine_version, " +
-            "scanner_version FROM conversations ORDER BY updated_at DESC"
+        "SELECT id, masked_title, custom_name, updated_at, message_count, participant_count, parser_version, " +
+            "engine_version, scanner_version FROM conversations ORDER BY updated_at DESC"
     )
     fun observeSummaries(): Flow<List<SummaryRow>>
 
@@ -202,9 +220,12 @@ internal class ParticipantRow(val alias: String, val ordinal: Int)
 
 internal class ParticipantNameRow(val alias: String, @ColumnInfo(name = "display_name") val displayName: String)
 
+internal class ShownValueRow(val alias: String, val value: String)
+
 internal class SummaryRow(
     val id: String,
     @ColumnInfo(name = "masked_title") val maskedTitle: String,
+    @ColumnInfo(name = "custom_name") val customName: String?,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
     @ColumnInfo(name = "message_count") val messageCount: Int,
     @ColumnInfo(name = "participant_count") val participantCount: Int,
