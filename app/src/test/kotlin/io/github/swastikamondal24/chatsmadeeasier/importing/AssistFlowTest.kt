@@ -1,12 +1,17 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Names
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.TextGenerator
+import io.github.swastikamondal24.chatsmadeeasier.core.cloud.CloudException
+import io.github.swastikamondal24.chatsmadeeasier.core.cloud.CloudProvider
+import io.github.swastikamondal24.chatsmadeeasier.core.cloud.SendMode
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.GenerateOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.KnownModels
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.LocalModel
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelSpec
+import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.model.ModelFile
 import io.github.swastikamondal24.chatsmadeeasier.model.ModelManager
 import java.io.ByteArrayInputStream
@@ -99,8 +104,12 @@ class AssistFlowTest {
         ).mapIndexed { i, t -> "%02d/04/2026, 10:%02d - %s\n".format(13 + i, i, t) }.joinToString("").toByteArray()
     )
 
-    private fun TestScope.openChat(models: ModelManager, source: ImportSource = chat): ImportViewModel {
-        val vm = ImportViewModel(work = dispatcher, models = models)
+    private fun TestScope.openChat(
+        models: ModelManager,
+        source: ImportSource = chat,
+        cloud: CloudAccess = CloudAccess.NONE
+    ): ImportViewModel {
+        val vm = ImportViewModel(work = dispatcher, models = models, cloud = cloud)
         vm.offer(source)
         advanceUntilIdle()
         vm.chooseDestination(Destination.JustLook)
@@ -300,5 +309,74 @@ class AssistFlowTest {
             "The notes are at https://example.com/r/physics [2], sent by Ravi Kumar.",
             Names.restore(view.answer!!.text, view.values)
         )
+    }
+
+    /** A cloud setting with a fake model; [key] false means no key saved. */
+    private class FakeCloud(val key: Boolean = true, val reply: (String) -> String) : CloudAccess {
+        val prompts = mutableListOf<String>()
+        var choice: CloudChoice? = CloudChoice(CloudProvider.CLAUDE, SendMode.MASKED)
+
+        override fun current(): CloudChoice? = choice
+
+        override fun generator(choice: CloudChoice, values: Map<Alias, String>): TextGenerator? = if (!key) {
+            null
+        } else {
+            TextGenerator { prompt, _, onPiece ->
+                prompts += prompt
+                reply(prompt).also(onPiece)
+            }
+        }
+    }
+
+    @Test fun `cloud AI asks once per chat before anything is sent, and needs no local model`() = runTest(dispatcher) {
+        val cloud = FakeCloud { "PERSON_1 makes the graphs [3]." }
+        val local = FakeModels(FakeModel { "local" })
+        val vm = openChat(local, cloud = cloud)
+        val view = { vm.state.value.assist!! }
+        assertEquals(AssistModel.READY, view().model)
+        assertEquals(cloud.choice, view().cloud)
+        assertEquals("no local model is loaded", 0, local.loads)
+
+        vm.setAssistQuestion("who makes the graphs?")
+        vm.runAssist()
+        advanceUntilIdle()
+        assertTrue(view().cloudAsk)
+        assertTrue("nothing is sent before the person agrees", cloud.prompts.isEmpty())
+        vm.refuseCloud()
+        assertFalse(view().cloudAsk)
+        assertTrue(cloud.prompts.isEmpty())
+
+        vm.runAssist()
+        vm.allowCloud()
+        advanceUntilIdle()
+        val prompt = cloud.prompts.single()
+        assertFalse("masked: no names", prompt.contains("Asha") || prompt.contains("Ravi"))
+        assertEquals(listOf(3), view().answer!!.sources.map { it.first })
+
+        vm.setAssistQuestion("and the tables?")
+        vm.runAssist()
+        advanceUntilIdle()
+        assertFalse("asked once per open chat", view().cloudAsk)
+        assertEquals(2, cloud.prompts.size)
+    }
+
+    @Test fun `cloud failures are named, and no key means nothing is sent`() = runTest(dispatcher) {
+        val noKey = openChat(FakeModels(null), cloud = FakeCloud(key = false) { "" })
+        noKey.setAssistQuestion("when is it due?")
+        noKey.runAssist()
+        advanceUntilIdle()
+        assertEquals(CloudException.Kind.NO_KEY, noKey.state.value.assist!!.cloudError)
+        assertFalse(noKey.state.value.assist!!.cloudAsk)
+
+        val refused =
+            openChat(FakeModels(null), cloud = FakeCloud { throw CloudException(CloudException.Kind.LOOKS_PRIVATE) })
+        refused.setAssistQuestion("when is it due?")
+        refused.runAssist()
+        refused.allowCloud()
+        advanceUntilIdle()
+        val view = refused.state.value.assist!!
+        assertTrue(view.failed)
+        assertEquals(CloudException.Kind.LOOKS_PRIVATE, view.cloudError)
+        assertFalse(view.running)
     }
 }

@@ -11,6 +11,7 @@ import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.swastikamondal24.chatsmadeeasier.cloud.AppCloudAccess
 import io.github.swastikamondal24.chatsmadeeasier.core.storage.SavedChatStorage
 import io.github.swastikamondal24.chatsmadeeasier.importing.ImportViewModel
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShareCheck
@@ -49,7 +50,8 @@ class MainActivity : ComponentActivity() {
             initializer {
                 ImportViewModel(
                     shelf = StoreShelf(SavedChatStorage.forApp(applicationContext)),
-                    models = AppModelManager(applicationContext)
+                    models = AppModelManager(applicationContext),
+                    cloud = AppCloudAccess(applicationContext)
                 )
             }
         }

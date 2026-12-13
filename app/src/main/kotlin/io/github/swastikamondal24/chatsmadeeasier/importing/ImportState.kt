@@ -12,6 +12,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.assist.MoodReport
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timeline
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timetable
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.WorkSplit
+import io.github.swastikamondal24.chatsmadeeasier.core.cloud.CloudException
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportError
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportStage
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSummary
@@ -325,7 +326,15 @@ data class AssistView(
     val split: WorkSplit? = null,
     val announcement: String? = null,
     /** Feelings over the period. Sensitive: kept in memory only, never saved (PRIVACY_DESIGN). */
-    val mood: MoodReport? = null
+    val mood: MoodReport? = null,
+    /** The cloud model in use instead of the on-device one (ADR 0024); null means on the phone. */
+    val cloud: CloudChoice? = null,
+    /** The person agreed to send this chat's (masked or unmasked) text to [cloud]. Per open chat. */
+    val cloudAllowed: Boolean = false,
+    /** Asking for that agreement now (a dialog). */
+    val cloudAsk: Boolean = false,
+    /** Why the last cloud request failed, when it did. */
+    val cloudError: CloudException.Kind? = null
 )
 
 /** A short message shown once, at the bottom of the screen. */

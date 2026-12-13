@@ -8,7 +8,8 @@ document disagree, that is a bug in one of them.
 ## Principles
 
 1. **On the phone by default.** Parsing, masking, storage, search, stats and
-   local AI run on the device. With Claude off, no chat content leaves it.
+   local AI run on the device. With cloud AI off (the default), no chat
+   content leaves it.
 2. **Mask early.** Raw text exists only in memory during an import. Everything
    stored or sent to any model, local or cloud, is masked.
 3. **Two independent checks.** `PrivacyShield` masks; a separately written
@@ -114,18 +115,23 @@ Even the on-device model receives masked text only. That keeps one code path
 for every engine and ensures stored AI results never contain real names.
 Prompts treat chat content as untrusted data (see THREAT_MODEL, prompt injection).
 
-## Cloud AI (planned, opt-in, Phase 3)
+## Cloud AI (opt-in, step 14a, ADR 0024)
 
-- Off by default; turned on per chat. The first time, the app shows exactly
-  what would be sent.
-- Only masked text, timestamps and the user's question are sent, and only the
-  messages the task needs.
-- The residual scan runs on the exact outgoing payload; any hit blocks the request.
-- Requests go through a proxy that holds the API key (the app never contains
-  one), authenticates the app, rate-limits it, and does not store or log
-  request or response bodies.
-- Anthropic's data-retention terms apply to what is sent, and the app's privacy
-  policy says so.
+- Off by default. The person turns it on on the home screen with their own
+  API key. A dialog asks before the first request on each open chat, and a
+  badge shows while a cloud model is in use.
+- No server: requests go from the phone straight to the provider (Claude
+  first). INTERNET is the app's only permission, HTTPS only, to the
+  provider's host only, and only system certificate authorities are trusted.
+- Masked by default: the same text the on-device model sees. "Send real names
+  and links" is a confirmed opt-in. Numbers, emails, IDs and secrets stay
+  masked in both modes.
+- The residual scanner re-reads the exact outgoing prompt. A HIGH or CRITICAL
+  finding, or a scanner failure, blocks the request.
+- The key is sealed by a Keystore key and kept out of backups. It is never
+  shown again, never logged, and can be deleted.
+- The provider's own data-retention terms apply to what is sent, and the
+  consent dialog says so.
 
 ## Masking (Phase 1, step 5)
 
