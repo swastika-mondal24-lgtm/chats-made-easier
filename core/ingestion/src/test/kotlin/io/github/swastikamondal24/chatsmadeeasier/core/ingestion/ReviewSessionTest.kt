@@ -185,4 +185,82 @@ class ReviewSessionTest {
         val f = s.item(0).findings.single()
         assertFalse(f.canMarkNotSensitive)
     }
+
+    // ---- step 13c: keep as it is -------------------------------------------
+
+    @Test fun `keep as it is leaves the text unmasked, survives the full re-check and is counted`() {
+        val (s, _) = review(spelledPhone, "see you at the station")
+        val f = s.item(0).findings.single()
+        assertFalse(f.canMarkNotSensitive)
+        assertTrue("a phone number can be kept by choice", f.canKeepAsIs)
+        s.ok(ReviewAction.KeepAsIs(0, f.id))
+        assertEquals(0, s.remaining)
+        val v = s.verified()
+        assertEquals(spelledPhone, v.conversation.messages.first { it.sequence == 0L }.maskedText)
+        assertEquals(1, v.decisions.keptAsIs)
+        assertEquals("kept is not the same as not sensitive", 0, v.decisions.markedNotSensitive)
+        assertEquals(0, v.decisions.masked)
+        assertEquals(1, v.conversation.personApproved)
+    }
+
+    @Test fun `keep as it is can be undone`() {
+        val (s, _) = review(spelledPhone, "ok")
+        val f = s.item(0).findings.single()
+        s.ok(ReviewAction.KeepAsIs(0, f.id))
+        assertEquals(0, s.remaining)
+        assertEquals(1, s.decisions.keptAsIs)
+        s.ok(ReviewAction.Undo)
+        assertEquals(1, s.remaining)
+        assertEquals(0, s.decisions.keptAsIs)
+    }
+
+    @Test fun `keep everywhere keeps the same value in every open message`() {
+        val (s, _) = review(spelledPhone, "ok", spelledPhone)
+        assertEquals(2, s.items().size)
+        val f = s.item(0).findings.single()
+        assertEquals(1, f.sameValueElsewhere)
+        s.ok(ReviewAction.KeepAsIs(0, f.id, everywhere = true))
+        assertEquals(0, s.remaining)
+        assertEquals(2, s.decisions.keptAsIs)
+        val v = s.verified()
+        assertEquals(spelledPhone, v.conversation.messages.first { it.sequence == 2L }.maskedText)
+    }
+
+    @Test fun `an unknown finding cannot be kept`() {
+        val (s, _) = review(spelledPhone, "ok")
+        assertEquals(
+            ActionResult.Rejected(Rejection.UNKNOWN_FINDING),
+            s.apply(ReviewAction.KeepAsIs(0, "no-such-finding"), s.revision)
+        )
+    }
+
+    @Test fun `secrets need a second yes on screen, contact details do not`() {
+        assertTrue(ReviewPolicy.needsConfirmToKeep(FindingCategory.CARD))
+        assertTrue(ReviewPolicy.needsConfirmToKeep(FindingCategory.CREDENTIAL))
+        assertTrue(ReviewPolicy.needsConfirmToKeep(FindingCategory.BANK))
+        assertTrue(ReviewPolicy.needsConfirmToKeep(FindingCategory.GOVERNMENT_ID))
+        assertFalse(ReviewPolicy.needsConfirmToKeep(FindingCategory.PHONE))
+        assertFalse(ReviewPolicy.needsConfirmToKeep(FindingCategory.URL))
+    }
+
+    @Test fun `names and links are what the screen may show, never phone numbers`() {
+        // Built at run time, so no phone-number-shaped literal sits in the source (privacy guard).
+        val phone = "98765" + " " + "43210"
+        val chat = TestSupport.chat(
+            listOf(
+                "Asha Rao" to "notes are here https://example.com/r/physics",
+                "Ravi Kumar" to "thanks Asha, my number is $phone"
+            )
+        )
+        val r = pipeline.run(TestSupport.text(chat), ImportOptions(keepOriginals = true))
+        assertTrue("$r", r is ImportResult.Ready)
+        val ready = r as ImportResult.Ready
+        val messages = ready.conversation.messages
+        val values = ready.display.namesAndLinks(messages.map { it.maskedText }, messages.mapNotNull { it.senderAlias })
+        val link = values.entries.single { it.key.category == "URL" }
+        assertEquals("https://example.com/r/physics", link.value)
+        assertTrue("members' names are included", "Asha Rao" in values.values)
+        assertTrue("phone numbers are not", values.keys.none { it.category == "PHONE" })
+        assertTrue(messages.any { "PHONE_" in it.maskedText })
+    }
 }

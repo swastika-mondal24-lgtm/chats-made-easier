@@ -67,7 +67,9 @@ fun SearchScreen(find: FindView, view: ViewPrefs, actions: FindActions) {
     val dayFormat = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM) }
     val timeFormat = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
     val names = find.names
-    val lookup: (Alias) -> ShownValue? = { alias -> ShownValue(names[alias], secret = false) }
+    // Step 13c: names of people mentioned and links show over their tags too.
+    val values = find.values
+    val lookup: (Alias) -> ShownValue? = { alias -> ShownValue(values[alias], secret = false) }
     val name: (Alias) -> String = { names[it] ?: it.value }
 
     Column(Modifier.fillMaxSize()) {

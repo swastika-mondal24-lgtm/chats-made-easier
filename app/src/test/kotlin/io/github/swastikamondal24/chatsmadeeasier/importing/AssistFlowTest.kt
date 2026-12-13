@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Names
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.GenerateOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
@@ -98,9 +99,9 @@ class AssistFlowTest {
         ).mapIndexed { i, t -> "%02d/04/2026, 10:%02d - %s\n".format(13 + i, i, t) }.joinToString("").toByteArray()
     )
 
-    private fun TestScope.openChat(models: ModelManager): ImportViewModel {
+    private fun TestScope.openChat(models: ModelManager, source: ImportSource = chat): ImportViewModel {
         val vm = ImportViewModel(work = dispatcher, models = models)
-        vm.offer(chat)
+        vm.offer(source)
         advanceUntilIdle()
         vm.chooseDestination(Destination.JustLook)
         advanceUntilIdle()
@@ -221,5 +222,32 @@ class AssistFlowTest {
         vm.openAssist()
         assertNull(vm.state.value.assist)
         assertFalse(vm.state.value.screen == Screen.Assist)
+    }
+
+    // ---- step 13c: links come back, the model never sees them ---------------
+
+    private val withLink = Bytes(
+        listOf(
+            "Asha Rao: notes kahan hai?",
+            "Ravi Kumar: notes yaha hai https://example.com/r/physics",
+            "Asha Rao: thanks Ravi"
+        ).mapIndexed { i, t -> "%02d/04/2026, 10:%02d - %s\n".format(13 + i, i, t) }.joinToString("").toByteArray()
+    )
+
+    @Test fun `a links question reaches the link and the answer can show it`() = runTest(dispatcher) {
+        // The model writes the tag loosely ("Url 1"), as small models do.
+        val model = FakeModel { "The notes are at Url 1 [2], sent by Person 2." }
+        val vm = openChat(FakeModels(model), withLink)
+        vm.setAssistQuestion("send me the notes link")
+        vm.runAssist()
+        advanceUntilIdle()
+        val prompt = model.prompts.single()
+        assertFalse("the link never reaches the model", prompt.contains("example.com"))
+        assertTrue(prompt.contains("URL_1"))
+        val view = vm.state.value.assist!!
+        assertEquals(
+            "The notes are at https://example.com/r/physics [2], sent by Ravi Kumar.",
+            Names.restore(view.answer!!.text, view.values)
+        )
     }
 }

@@ -123,6 +123,27 @@ class LocalDisplay internal constructor(
     }
 
     /**
+     * Names (PERSON) and links (URL) behind the [senders] and the aliases in
+     * [maskedTexts], in order of first appearance (step 13c, ADR 0021). This
+     * is what answers, search results and saved chats may show in place of
+     * tags. Phone numbers, emails, ID numbers and secrets are never included:
+     * those stay tags unless the person taps one in the chat view.
+     */
+    fun namesAndLinks(maskedTexts: Iterable<String>, senders: Iterable<Alias> = emptyList()): Map<Alias, String> {
+        val map = tagMap
+        val out = LinkedHashMap<Alias, String>()
+
+        fun add(alias: Alias) {
+            if (alias in out) return
+            val entry = map.entries[alias] ?: return
+            if (entry.type == PiiType.PERSON || entry.type == PiiType.URL) out[alias] = entry.display
+        }
+        senders.forEach(::add)
+        for (text in maskedTexts) for (m in ALIAS_TOKEN.findAll(text)) add(Alias(m.value))
+        return out
+    }
+
+    /**
      * Every alias with its value and how often it appears in [maskedTexts]
      * (sequence to text, in chat order). Sorted by kind, then by frequency.
      */

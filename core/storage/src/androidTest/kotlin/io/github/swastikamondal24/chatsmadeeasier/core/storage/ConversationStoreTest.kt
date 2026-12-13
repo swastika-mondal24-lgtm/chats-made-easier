@@ -245,4 +245,64 @@ class ConversationStoreTest {
         assertTrue(ok(store.memberNames(saved.chatId)).isEmpty())
         assertEquals(0, db().conversationDao().rowsBelongingTo(saved.chatId.value))
     }
+
+    @Test
+    fun linksAndNamesOfPeopleMentionedAreKeptOnlyForTheirTagsAndGoWithTheChat() = runBlocking<Unit> {
+        val t = ticket(SaveTarget.NewChat)
+        // Built at run time, so no phone-number-shaped literal sits in the source (privacy guard).
+        val number = "98765" + " " + "43210"
+        val conversation = import(
+            export(
+                Triple(600, "Asha Rao", "notes are here https://example.com/r/physics"),
+                Triple(601, "Ravi Kumar", "thanks, my number is $number")
+            ),
+            t
+        )
+        val tags = conversation.messages.flatMap { m -> TAG.findAll(m.maskedText).map { it.value }.toList() }
+        val link = Alias(tags.first { it.startsWith("URL_") })
+        val phone = Alias(tags.first { it.startsWith("PHONE_") })
+        val values = mapOf(
+            link to " https://example.com/r/physics ",
+            // Never kept, whatever the caller passes: not a name or a link.
+            phone to number,
+            // A member: kept with the members' names instead.
+            Alias("PERSON_1") to "Asha Rao",
+            // Not in this chat.
+            Alias("PERSON_9") to "Nobody",
+            Alias("URL_9") to "https://example.com/elsewhere"
+        )
+        val saved = store.save(
+            t,
+            conversation,
+            shownValues = values,
+            chatName = "  Physics\n  group "
+        ) as SaveResult.Saved
+        assertEquals(mapOf(link to "https://example.com/r/physics"), ok(store.shownValues(saved.chatId)))
+        assertEquals("Physics group", ok(store.conversations()).first().single().customName)
+
+        assertTrue(ok(store.delete(saved.chatId)))
+        assertTrue(ok(store.shownValues(saved.chatId)).isEmpty())
+        assertEquals(0, db().conversationDao().rowsBelongingTo(saved.chatId.value))
+    }
+
+    @Test
+    fun aChatCanBeRenamedAndGoBackToItsDefaultTitle() = runBlocking<Unit> {
+        val chatId = saveNew(export(*base))
+        val before = ok(store.conversations()).first().single()
+        assertEquals(null, before.customName)
+
+        assertTrue(ok(store.rename(chatId, "Station trip")))
+        val renamed = ok(store.conversations()).first().single()
+        assertEquals("Station trip", renamed.customName)
+        // Not a new revision: the list order and an open save are unaffected.
+        assertEquals(before.updatedAt, renamed.updatedAt)
+
+        assertTrue(ok(store.rename(chatId, "   ")))
+        assertEquals(null, ok(store.conversations()).first().single().customName)
+        assertFalse(ok(store.rename(ChatId.random(), "Nobody's chat")))
+    }
+
+    private companion object {
+        val TAG = Regex("[A-Z]+_[1-9][0-9]*")
+    }
 }

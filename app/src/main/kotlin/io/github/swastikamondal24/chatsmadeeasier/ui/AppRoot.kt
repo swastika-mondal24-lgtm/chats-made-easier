@@ -143,7 +143,8 @@ fun AppRoot(vm: ImportViewModel) {
                         onReplace = { vm.save(replace = true) },
                         onSeparate = vm::saveAsSeparateChat,
                         onOpenSaved = vm::openSavedTarget,
-                        onBack = { vm.back() }
+                        onBack = { vm.back() },
+                        onName = vm::setSaveName
                     )
                 }
 
@@ -166,7 +167,8 @@ fun AppRoot(vm: ImportViewModel) {
                             onFromStart = vm::savedFromStart,
                             onFocusShown = vm::focusShown
                         ),
-                        onAssist = if (vm.hasModelSupport) vm::openAssist else null
+                        onAssist = if (vm.hasModelSupport) vm::openAssist else null,
+                        onRename = vm::renameSaved
                     )
                 }
 
@@ -330,4 +332,5 @@ private fun noticeText(notice: Notice?, count: Int): String? = when (notice) {
     Notice.NOT_ALLOWED -> stringResource(R.string.notice_not_allowed)
     Notice.UNDONE -> stringResource(R.string.notice_undone)
     Notice.CHECKS_COMPLETED -> stringResource(R.string.notice_checks_completed)
+    Notice.RENAME_FAILED -> stringResource(R.string.notice_rename_failed)
 }

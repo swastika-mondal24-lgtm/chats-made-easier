@@ -163,8 +163,14 @@ data class SaveView(
     val failure: SaveFailure? = null,
     /** Messages the person left out in review: never saved. */
     val leftOut: Int = 0,
-    /** Members whose names will be saved for the screen. */
-    val names: Int = 0
+    /** Names (members and people mentioned) that will be saved for the screen. */
+    val names: Int = 0,
+    /** Links that will be saved for the screen (step 13c, ADR 0021). */
+    val links: Int = 0,
+    /** The person's own name for a new saved chat; blank keeps [defaultTitle]. */
+    val chatName: String = "",
+    /** The title the chat gets without a name: up to three members' names. */
+    val defaultTitle: String = ""
 )
 
 /** An open saved chat. Holds masked text and member names in memory only while open. */
@@ -174,7 +180,15 @@ data class SavedChatView(
     val title: String,
     val total: Int,
     val needsCheck: Boolean,
+    /** Members' names: who wrote what. */
     val names: Map<Alias, String> = emptyMap(),
+    /** The person's own name for the chat, or null when [title] is the default (step 13c). */
+    val customName: String? = null,
+    /**
+     * Everything the screen may show over a tag: members' names, names of
+     * people mentioned and links (ADR 0021). Never phone numbers or IDs.
+     */
+    val values: Map<Alias, String> = names,
     val messages: List<SavedMessage> = emptyList(),
     val endReached: Boolean = false,
     val loading: Boolean = true,
@@ -191,6 +205,8 @@ data class SavedChatView(
  */
 data class FindView(
     val names: Map<Alias, String>,
+    /** Names and links shown over tags in results (step 13c). */
+    val values: Map<Alias, String> = names,
     /** Everyone who wrote in the chat, for the sender filter and "Which one is you?". */
     val members: List<Alias> = emptyList(),
     val query: String = "",
@@ -260,7 +276,14 @@ enum class AssistModel { LOADING, READY, MISSING, FAILED }
  * screen puts names back only when drawing (and when copying).
  */
 data class AssistView(
+    /** Members' names: who wrote (labels, "which one is you", the work split). */
     val names: Map<Alias, String>,
+    /**
+     * Names of members and of people mentioned, and links: put back over tags
+     * in answers, on screen and in copies only (step 13c, ADR 0021). The
+     * model never sees them.
+     */
+    val values: Map<Alias, String> = names,
     val tab: AssistTab = AssistTab.ASK,
     /** Which messages the model may read, counted back from the last message. */
     val period: Period = Period.ALL,
@@ -308,7 +331,8 @@ enum class Notice {
     CANNOT_MASK,
     NOT_ALLOWED,
     UNDONE,
-    CHECKS_COMPLETED
+    CHECKS_COMPLETED,
+    RENAME_FAILED
 }
 
 @Immutable

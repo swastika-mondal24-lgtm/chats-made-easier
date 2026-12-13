@@ -42,6 +42,8 @@ class ReviewFinding internal constructor(
     val end: Int,
     val canMask: Boolean,
     val canMarkNotSensitive: Boolean,
+    /** "Keep as it is" is allowed (step 13c): the text stays unmasked, by the person's choice. */
+    val canKeepAsIs: Boolean,
     /** Other open findings with the same category and exactly the same text (for "Mask everywhere"). */
     val sameValueElsewhere: Int
 ) {
@@ -80,6 +82,15 @@ sealed interface ReviewAction {
     /** The person checked an engine flag (for example an ambiguous name) and the masking is right. */
     data class ConfirmEngineFlags(val sequence: Long) : ReviewAction
 
+    /**
+     * Step 13c: keep the flagged text exactly as written, unmasked, in what
+     * analysis reads and what is saved. The person's informed choice, for any
+     * finding [ReviewPolicy.canKeepAsIs] allows; the screen asks again first
+     * for passwords, card, bank and ID numbers. [everywhere]: also every other
+     * open finding of the same category with exactly the same text.
+     */
+    data class KeepAsIs(val sequence: Long, val findingId: String, val everywhere: Boolean = false) : ReviewAction
+
     /** Undo the last action of this session. */
     data object Undo : ReviewAction
 }
@@ -108,7 +119,14 @@ sealed interface ActionResult {
 }
 
 /** What the person decided, in counts only. Stored with the import record later (9b). */
-data class ReviewDecisions(val masked: Int, val excluded: Int, val markedNotSensitive: Int, val confirmedFlags: Int)
+data class ReviewDecisions(
+    val masked: Int,
+    val excluded: Int,
+    val markedNotSensitive: Int,
+    val confirmedFlags: Int,
+    /** Findings the person chose to keep as written (step 13c). */
+    val keptAsIs: Int = 0
+)
 
 sealed interface FinishResult {
     /** The whole conversation was scanned again and every remaining message passed. */
@@ -158,6 +176,20 @@ object ReviewPolicy {
 
     internal fun canMask(f: PrivacyFinding): Boolean =
         f.category != FindingCategory.UNSCANNABLE && f.reason !in unmaskable && f.end > f.start
+
+    /**
+     * "Keep as it is" (step 13c): anything that could be masked, except text
+     * that looks like one of our tags. Kept, "PERSON_1" typed by a member
+     * would later be shown as that member's name: a wrong answer, not a choice.
+     * Secret categories are allowed but the screen must confirm first
+     * ([needsConfirmToKeep]).
+     */
+    fun canKeepAsIs(f: PrivacyFinding): Boolean = canMask(f) &&
+        f.category != FindingCategory.PLACEHOLDER &&
+        f.reason != FindingReason.UNTRUSTED_PLACEHOLDER
+
+    /** Passwords, OTPs, card, bank and ID numbers: keeping one as written needs a second, explicit yes. */
+    fun needsConfirmToKeep(category: FindingCategory): Boolean = category in secretCategories
 
     /** Which alias family a masked finding gets. */
     internal fun typeFor(category: FindingCategory): PiiType = when (category) {
@@ -232,6 +264,9 @@ class ReviewSession internal constructor(
     private var excluded = HashSet<Int>()
     private var confirmed = HashSet<Int>()
     private var dismissed = HashSet<DismissKey>()
+
+    /** The part of [dismissed] that came from "Keep as it is", counted apart from "not sensitive". */
+    private var keptKeys = HashSet<DismissKey>()
     private var maskedCount = 0
     private val undo = ArrayDeque<UndoRecord>()
     private var finished = false
@@ -262,9 +297,10 @@ class ReviewSession internal constructor(
     fun excludedSequences(): Set<Long> = synchronized(lock) { excluded.map { messages[it].sequence }.toSet() }
 
     val decisions: ReviewDecisions
-        get() = synchronized(lock) {
-            ReviewDecisions(maskedCount, excluded.size, dismissed.size, confirmed.size)
-        }
+        get() = synchronized(lock) { currentDecisions() }
+
+    private fun currentDecisions() =
+        ReviewDecisions(maskedCount, excluded.size, dismissed.size - keptKeys.size, confirmed.size, keptKeys.size)
 
     /** The current masked text of every message (excluded ones too), for the masked and compare views. */
     fun currentMessages(): List<MaskedMessage> = synchronized(lock) { messages.toList() }
@@ -281,6 +317,7 @@ class ReviewSession internal constructor(
             ReviewAction.ExcludeAllRemaining -> exclude(messages.indices.filter { isOpen(it) })
             is ReviewAction.NotSensitive -> notSensitive(action.sequence, action.findingId)
             is ReviewAction.ConfirmEngineFlags -> confirm(action.sequence)
+            is ReviewAction.KeepAsIs -> keepAsIs(action.sequence, action.findingId, action.everywhere)
             ReviewAction.Undo -> undoLast()
         }
         if (result is ActionResult.Applied) revision++
@@ -325,7 +362,7 @@ class ReviewSession internal constructor(
                 AliasDigest(alias, e.type.name, c.digest(e.type.name, e.key), AliasContinuation.CANONICAL_VERSION)
             }
         }.orEmpty()
-        val decisions = ReviewDecisions(maskedCount, excluded.size, dismissed.size, confirmed.size)
+        val decisions = currentDecisions()
         finished = true
         undo.clear()
         return FinishResult.Verified(
@@ -338,7 +375,7 @@ class ReviewSession internal constructor(
                 counts,
                 digests,
                 continuation,
-                personApproved = decisions.markedNotSensitive + decisions.confirmedFlags
+                personApproved = decisions.markedNotSensitive + decisions.confirmedFlags + decisions.keptAsIs
             ),
             decisions
         )
@@ -406,6 +443,33 @@ class ReviewSession internal constructor(
         return ActionResult.Applied(revision, 1)
     }
 
+    private fun keepAsIs(sequence: Long, findingId: String, everywhere: Boolean): ActionResult {
+        val i = index[sequence] ?: return ActionResult.Rejected(Rejection.UNKNOWN_MESSAGE)
+        if (i in excluded) return ActionResult.Rejected(Rejection.UNKNOWN_FINDING)
+        val target = effectiveFindings(i).firstOrNull { it.id == findingId }
+            ?: return ActionResult.Rejected(Rejection.UNKNOWN_FINDING)
+        if (!ReviewPolicy.canKeepAsIs(target)) return ActionResult.Rejected(Rejection.NOT_ALLOWED)
+        val key = keyOf(i, target)
+        // Like "mask everywhere": the same category and exactly the same text in other open messages.
+        val keys = LinkedHashSet<DismissKey>().apply { add(key) }
+        if (everywhere) {
+            for (j in messages.indices) {
+                if (j == i || j in excluded) continue
+                for (f in effectiveFindings(j)) {
+                    if (f.category != target.category || !ReviewPolicy.canKeepAsIs(f)) continue
+                    val k = keyOf(j, f)
+                    if (k.value == key.value) keys += k
+                }
+            }
+        }
+        val record = UndoRecord(snapshotSets())
+        dismissed.addAll(keys)
+        keptKeys.addAll(keys)
+        undo.addLast(record)
+        trimUndo()
+        return ActionResult.Applied(revision, keys.mapTo(HashSet()) { it.index }.size)
+    }
+
     private fun confirm(sequence: Long): ActionResult {
         val i = index[sequence] ?: return ActionResult.Rejected(Rejection.UNKNOWN_MESSAGE)
         if (engineFlags[i].isNullOrEmpty()) return ActionResult.Rejected(Rejection.NOT_ALLOWED)
@@ -427,6 +491,7 @@ class ReviewSession internal constructor(
         excluded = record.sets.excluded
         confirmed = record.sets.confirmed
         dismissed = record.sets.dismissed
+        keptKeys = record.sets.kept
         // The alias handed out by an undone mask stays in the registry, unused: harmless, and
         // re-masking the same value later gets the same alias back.
         return ActionResult.Applied(revision, record.slots.size)
@@ -476,7 +541,7 @@ class ReviewSession internal constructor(
     private fun newScanner() =
         ResidualPiiScanner(KnownValuesAdapter.build(session.tagMap(), senders), ResidualRiskPolicy.IMPORT, scanLimits)
 
-    /** Findings of message [i] minus those the person marked "not sensitive". */
+    /** Findings of message [i] minus those the person marked "not sensitive" or chose to keep as written. */
     private fun effectiveFindings(i: Int): List<PrivacyFinding> =
         scans[i].findings.filter { keyOf(i, it) !in dismissed }
 
@@ -509,6 +574,7 @@ class ReviewSession internal constructor(
                 f.end,
                 maskable(i, f),
                 ReviewPolicy.canMarkNotSensitive(f),
+                ReviewPolicy.canKeepAsIs(f),
                 ((byValue[f.category to value] ?: 1) - 1).coerceAtLeast(0)
             )
         }
@@ -541,13 +607,16 @@ class ReviewSession internal constructor(
         return DismissKey(i, f.detectorId, f.category, value)
     }
 
-    private fun snapshotSets() = Sets(HashSet(excluded), HashSet(confirmed), HashSet(dismissed))
+    private fun snapshotSets() = Sets(HashSet(excluded), HashSet(confirmed), HashSet(dismissed), HashSet(keptKeys))
 
     private fun trimUndo() {
         while (undo.size > MAX_UNDO) undo.removeFirst()
     }
 
-    /** A "not sensitive" decision, matched by message, detector, category and the exact text (positions shift). */
+    /**
+     * A "not sensitive" or "keep as it is" decision, matched by message,
+     * detector, category and the exact text (positions shift).
+     */
     private data class DismissKey(
         val index: Int,
         val detector: String,
@@ -555,7 +624,12 @@ class ReviewSession internal constructor(
         val value: String
     )
 
-    private class Sets(val excluded: HashSet<Int>, val confirmed: HashSet<Int>, val dismissed: HashSet<DismissKey>)
+    private class Sets(
+        val excluded: HashSet<Int>,
+        val confirmed: HashSet<Int>,
+        val dismissed: HashSet<DismissKey>,
+        val kept: HashSet<DismissKey>
+    )
 
     private class Slot(val index: Int, val message: MaskedMessage, val spans: List<AliasSpan>, val scan: ScanResult)
 

@@ -103,7 +103,16 @@
     <string name="review_leave_out">Leave this message out</string>
     <string name="review_leave_out_note">It stays readable on your screen, but nothing else will use it.</string>
     <string name="review_confirm_flag">The tags look right</string>
-    <string name="review_blocked_note">Blocked items cannot be marked as not private.</string>
+    <string name="review_blocked_note">Blocked items look like contact details, passwords, card or ID numbers. Hide them unless you need them as written.</string>
+    <string name="review_keep">Keep as it is</string>
+    <plurals name="review_keep_everywhere">
+        <item quantity="one">Keep it here and in %1$d other message</item>
+        <item quantity="other">Keep it here and in %1$d other messages</item>
+    </plurals>
+    <string name="review_keep_note">The text stays as written, unhidden, in what is saved and what the on-device model reads. Your choice is counted.</string>
+    <string name="review_keep_secret_title">Keep this as written?</string>
+    <string name="review_keep_secret_body">This looks like a password, card, bank or ID number. Kept as written, it is saved with the chat, encrypted on this phone, and the on-device model can read it. Hiding it is safer.</string>
+    <string name="review_keep_secret_confirm">Keep as written</string>
     <string name="review_rechecked_note">Every change is checked again, and the whole chat is checked once more when you finish.</string>
     <string name="review_undo">Undo</string>
     <string name="review_previous">Previous</string>
@@ -231,6 +240,7 @@
     <string name="insights_excluded">Left out</string>
     <string name="insights_not_sensitive">Marked not private</string>
     <string name="insights_confirmed">Tags confirmed</string>
+    <string name="insights_kept">Kept as written</string>
     <string name="insights_open">Still to review</string>
 
     <!-- Problems -->
@@ -275,6 +285,7 @@
     <string name="notice_not_allowed">This kind of item must be hidden or left out.</string>
     <string name="notice_undone">Undone.</string>
     <string name="notice_checks_completed">Privacy checks completed.</string>
+    <string name="notice_rename_failed">The name could not be saved. Try again.</string>
     <string name="replace_title">Open the new chat?</string>
     <string name="replace_body">The chat that is open now will be closed and cleared from memory.</string>
     <string name="replace_confirm">Open new chat</string>
@@ -291,7 +302,11 @@
     </plurals>
     <string name="saved_check_again">Check again</string>
     <string name="saved_kicker">Saved · encrypted</string>
-    <string name="saved_names_note">Names are stored only to show you who wrote what. Analysis uses tags.</string>
+    <string name="saved_names_note">Names and links are stored only to show them to you. Analysis uses tags.</string>
+    <string name="saved_rename">Rename</string>
+    <string name="saved_rename_title">Name this chat</string>
+    <string name="saved_rename_note">Leave it empty to use the members\' names again. The name stays on this phone.</string>
+    <string name="saved_rename_save">Save name</string>
     <string name="saved_masked_note">Saved chats keep the checked, masked text only. Tap a tag to see what it stands for, where that was saved.</string>
     <string name="saved_load_failed">Some messages could not be read.</string>
     <string name="saved_add_export">Add a newer export</string>
@@ -304,7 +319,7 @@
     <string name="delete_all_body">Every saved chat and the storage key are deleted. This cannot be undone. Type DELETE to confirm.</string>
     <string name="delete_all_word">DELETE</string>
     <string name="delete_all_field">Type DELETE</string>
-    <string name="alias_not_saved">Only member names are saved. The value behind this tag is not kept.</string>
+    <string name="alias_not_saved">Only names and links are saved. The value behind this tag is not kept.</string>
     <string name="show_names">Show names</string>
     <string name="shelf_problem_title">Saved chats can\'t be opened</string>
     <string name="shelf_key_lost">The key that protects your saved chats is gone, often after a phone reset or a new screen lock. They can\'t be read anymore.</string>
@@ -358,9 +373,15 @@
         <item quantity="other">%1$d messages you left out will not be saved.</item>
     </plurals>
     <plurals name="save_names">
-        <item quantity="one">%1$d member name is saved for your screen only.</item>
-        <item quantity="other">%1$d member names are saved for your screen only.</item>
+        <item quantity="one">%1$d name is saved for your screen only.</item>
+        <item quantity="other">%1$d names are saved for your screen only.</item>
     </plurals>
+    <plurals name="save_links">
+        <item quantity="one">%1$d link is saved so answers can show it.</item>
+        <item quantity="other">%1$d links are saved so answers can show them.</item>
+    </plurals>
+    <string name="save_name_label">Name this chat (optional)</string>
+    <string name="save_name_note">Only you see this name. Leave it empty to use the members\' names.</string>
     <string name="save_masked_only">Only checked, masked text is saved. Originals are never saved.</string>
     <string name="save_failed_gone">The saved chat was deleted meanwhile. Nothing was written.</string>
     <string name="save_failed_changed">The saved chat changed while this export was open. Import it again.</string>
@@ -555,6 +576,9 @@
     <string name="assist_decisions_partial">Covers messages from %1$s. Pick a shorter period to read all of it.</string>
     <string name="assist_decisions_none">No decisions found in this period.</string>
     <string name="assist_copy">Copy</string>
+    <string name="assist_links">Links</string>
+    <string name="link_copy">Copy link</string>
+    <string name="link_open">Open</string>
     <string name="assist_copy_all">Copy all</string>
     <string name="assist_suggested">Suggested</string>
     <string name="assist_note">Runs only on this phone. The model reads masked text; names are put back on your screen. It can be wrong, so check important answers against the messages.</string>

@@ -6,7 +6,8 @@ import androidx.room3.ForeignKey
 import androidx.room3.Index
 
 /*
- * The table layout (schema version 2; version 1 plus participants.display_name). Room turns each annotated class into a
+ * The table layout (schema version 3: version 1, plus participants.display_name
+ * in 2, plus conversations.custom_name and shown_values in 3). Room turns each annotated class into a
  * CREATE TABLE statement and checks every query against it when the app
  * compiles. Python analogy: an ORM model class (SQLAlchemy's declarative
  * classes), except the SQL is checked at build time, not at run time.
@@ -18,9 +19,11 @@ import androidx.room3.Index
  *
  * What is deliberately NOT stored:
  * - numbers or any other tag-map value (the identity vault is deferred;
- *   ADR 0013). The one exception, chosen by the person in step 9b: the
- *   display names of the chat's members (participants.display_name), shown
- *   on screen only and never part of message text or analysis (ADR 0015),
+ *   ADR 0013). The exceptions, each chosen by the person: the display names
+ *   of the chat's members (participants.display_name, step 9b, ADR 0015) and
+ *   the names of people mentioned and the links (shown_values, step 13c,
+ *   ADR 0021). All are shown on screen only and never part of message text
+ *   or analysis. Phone numbers, emails, ID numbers and secrets never are,
  * - text of residual findings (only counts per category and severity),
  * - anything from an "Analyse once" chat.
  *
@@ -58,7 +61,13 @@ internal class ConversationEntity(
      * and duplicate detection). Per chat, so the same person or message gives
      * unrelated digests in two chats; deleted with the chat.
      */
-    @ColumnInfo(name = "digest_secret") val digestSecret: ByteArray
+    @ColumnInfo(name = "digest_secret") val digestSecret: ByteArray,
+    /**
+     * The name the person gave the chat (step 13c), or null for the default
+     * title built from members' names. Their own words, so it may hold a real
+     * name: shown on screen only, never sent to analysis.
+     */
+    @ColumnInfo(name = "custom_name") val customName: String? = null
 )
 
 @Entity(
@@ -222,4 +231,33 @@ internal class ScanFindingCountEntity(
     val severity: String,
     val count: Int,
     @ColumnInfo(name = "scanner_version") val scannerVersion: Int
+)
+
+/**
+ * A value the screen shows in place of a tag in a saved chat (step 13c,
+ * ADR 0021): the name of a person mentioned (PERSON_n) or a link (URL_n).
+ * Members' own names stay in participants.display_name. Saved because the
+ * person chose "Keep links and names"; the store accepts no other tag family,
+ * so phone numbers, emails, ID numbers and secrets cannot get here.
+ * Never copied into message text, digests or anything sent to analysis.
+ */
+@Entity(
+    tableName = "shown_values",
+    primaryKeys = ["chat_id", "alias"],
+    foreignKeys = [
+        ForeignKey(
+            entity = ConversationEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["chat_id"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+internal class ShownValueEntity(
+    @ColumnInfo(name = "chat_id") val chatId: String,
+    /** PERSON_n or URL_n. */
+    val alias: String,
+    /** NAME or LINK. */
+    val kind: String,
+    val value: String
 )

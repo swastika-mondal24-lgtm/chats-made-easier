@@ -1,5 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.assist
 
+import io.github.swastikamondal24.chatsmadeeasier.core.model.MessageKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -96,5 +97,53 @@ class ContextPickerTest {
     fun longMessagesAreCut() {
         val long = Chats.msg(1, Chats.P1, "x".repeat(2_000))
         assertTrue(ChatContext.line(1, long).length < ChatContext.MAX_MESSAGE_CHARS + 40)
+    }
+
+    // ---- step 13c: links and files -----------------------------------------
+
+    private fun media(seq: Long, text: String) = Chats.msg(seq, Chats.P3, text, kind = MessageKind.MEDIA_OMITTED)
+
+    @Test
+    fun aLinksQuestionListsTheLinksAlthoughTheyAreOnlyTags() {
+        val chat = filler(20) + Chats.msg(21, Chats.P2, "notes yaha hai URL_1") + filler(20, from = 22) +
+            Chats.msg(42, Chats.P1, "URL_2") + filler(10, from = 43)
+        for (q in listOf("give me all the links", "send the drive link", "links bhejo")) {
+            val seqs = ContextPicker.forQuestion(chat, q, budget = 400).messages.map { it.sequence }
+            assertTrue("$q -> $seqs", seqs.containsAll(listOf(21L, 42L)))
+        }
+    }
+
+    @Test
+    fun topicMatchesComeBeforeOtherLinks() {
+        val chat = filler(20) + Chats.msg(21, Chats.P2, "physics notes URL_1") + filler(20, from = 22) +
+            Chats.msg(42, Chats.P1, "URL_2") + filler(10, from = 43)
+        // Room for one line: the link about physics wins over the bare one.
+        val seqs = ContextPicker.forQuestion(chat, "physics link", budget = 70).messages.map { it.sequence }
+        assertEquals(listOf(21L), seqs)
+    }
+
+    @Test
+    fun aFilesQuestionFindsSharedFilesByName() {
+        val chat = filler(20) + media(21, "Physics notes.pdf \u2022 3 pages document omitted") + filler(20, from = 22) +
+            media(42, "<attached: 00000042-PHOTO-2026-03-14.jpg>") + filler(10, from = 53)
+        val pdf = ContextPicker.forQuestion(chat, "send the physics pdf", budget = 400).messages.map { it.sequence }
+        assertTrue("$pdf", 21L in pdf)
+        val all = ContextPicker.forQuestion(chat, "which files were shared", budget = 400).messages.map { it.sequence }
+        assertTrue("$all", all.containsAll(listOf(21L, 42L)))
+    }
+
+    @Test
+    fun filesShowTheirNameToTheModel() {
+        assertEquals(
+            "[1] 09:10 PERSON_3: <file: Physics notes.pdf>",
+            ChatContext.line(1, media(1, "Physics notes.pdf \u2022 3 pages document omitted"))
+        )
+        assertEquals(
+            "[1] 09:10 PERSON_3: <file: 00000042-PHOTO-2026-03-14.jpg>",
+            ChatContext.line(1, media(1, "<attached: 00000042-PHOTO-2026-03-14.jpg>"))
+        )
+        assertEquals("[1] 09:10 PERSON_3: <media_omitted>", ChatContext.line(1, media(1, "<Media omitted>")))
+        assertEquals("[1] 09:10 PERSON_3: <media_omitted>", ChatContext.line(1, media(1, "image omitted")))
+        assertTrue(ChatContext.isFile(Chats.msg(1, Chats.P1, "IMG-20260314-WA0001.jpg (file attached)")))
     }
 }

@@ -39,8 +39,35 @@ data class SavedChatSummary(
     val messages: Int,
     val people: Int,
     /** Saved under an older privacy check; check again before analysis (later step). */
-    val needsCheck: Boolean
+    val needsCheck: Boolean,
+    /** The person's own name for the chat (step 13c); [title] already shows it. */
+    val customName: String? = null
 )
+
+/**
+ * What a save stores besides the messages, all for the screen only and all
+ * encrypted with the chat: members' names (ADR 0015), names of people
+ * mentioned and links (ADR 0021), and the person's own name for the chat.
+ */
+data class SaveExtras(
+    val memberNames: Map<Alias, String> = emptyMap(),
+    val shownValues: Map<Alias, String> = emptyMap(),
+    val chatName: String? = null
+) {
+    override fun toString(): String =
+        "SaveExtras(names=${memberNames.size}, values=${shownValues.size}, named=${chatName != null})"
+}
+
+/** At most this many characters in a chat's own name; the store enforces the same. */
+const val MAX_CHAT_NAME_CHARS = 80
+
+/** A saved chat's title when the person gave it no name: up to three members' names, else [fallback]. */
+fun defaultChatTitle(names: Map<Alias, String>, fallback: String): String {
+    if (names.isEmpty()) return fallback
+    val sorted = names.entries.sortedBy { it.key.number }.map { it.value }
+    val shown = sorted.take(3).joinToString(", ")
+    return if (sorted.size > 3) "$shown +${sorted.size - 3}" else shown
+}
 
 /** Why saved chats cannot be opened. Plain categories; the screen explains each. */
 enum class ShelfProblem {
@@ -158,12 +185,18 @@ interface ChatShelf {
         prepared: PreparedSave,
         conversation: VerifiedConversation,
         replace: Boolean,
-        memberNames: Map<Alias, String>
+        extras: SaveExtras
     ): SaveOutcome
 
     suspend fun page(chatId: ChatId, fromSequence: Long, limit: Int): List<SavedMessage>?
 
     suspend fun memberNames(chatId: ChatId): Map<Alias, String>
+
+    /** Step 13c: names of people mentioned and links of a saved chat (ADR 0021). Members' names are separate. */
+    suspend fun shownValues(chatId: ChatId): Map<Alias, String> = emptyMap()
+
+    /** Step 13c: the person's own name for a saved chat; blank goes back to the default. True when stored. */
+    suspend fun rename(chatId: ChatId, name: String): Boolean = false
 
     /**
      * Step 11: every masked message of a saved chat, in chat order, read a page
@@ -194,7 +227,7 @@ interface ChatShelf {
                 prepared: PreparedSave,
                 conversation: VerifiedConversation,
                 replace: Boolean,
-                memberNames: Map<Alias, String>
+                extras: SaveExtras
             ) = SaveOutcome.Failed(SaveFailure.FAILED)
 
             override suspend fun page(chatId: ChatId, fromSequence: Long, limit: Int): List<SavedMessage>? = null

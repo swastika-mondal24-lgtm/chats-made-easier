@@ -104,6 +104,9 @@ class ImportViewModel(
     // Step 11: the open chat's masked messages for search and statistics, and
     // who the person said they are. Memory only; dropped with the chat.
     private var chatMessages: List<AnalysisMessage>? = null
+
+    /** Names and links of the checked temporary chat, worked out once (step 13c). */
+    private var valuesCache: Pair<SessionState, Map<Alias, String>>? = null
     private var me: Alias? = null
     private var modelJob: Job? = null
     private val modelCancel = AtomicBoolean(false)
@@ -368,12 +371,15 @@ class ImportViewModel(
         val conversation = verified ?: return
         val p = prepared ?: return
         val session = _state.value.session ?: return
+        val values = shownValues(session)
         _state.update {
             it.copy(
                 save = SaveView(
                     p.destination,
                     leftOut = conversation.excludedMessages,
-                    names = memberNames(session).size
+                    names = values.keys.count { a -> a.category == PERSON },
+                    links = values.keys.count { a -> a.category == URL },
+                    defaultTitle = defaultChatTitle(memberNames(session), fallback = "")
                 )
             )
         }
@@ -393,6 +399,10 @@ class ImportViewModel(
         }
     }
 
+    /** Step 13c: the person's own name for the chat being saved. */
+    fun setSaveName(name: String) =
+        _state.update { it.copy(save = it.save?.copy(chatName = name.replace('\n', ' ').take(MAX_CHAT_NAME_CHARS))) }
+
     /**
      * Saves the checked conversation. [replace] only after the person chose
      * "Replace the saved chat" for an export that does not line up.
@@ -404,9 +414,15 @@ class ImportViewModel(
         if (_state.value.busy) return
         _state.update { it.copy(busy = true) }
         val names = memberNames(session)
+        // Values of members are saved with the members; the rest (people mentioned, links) apart.
+        val extras = SaveExtras(
+            memberNames = names,
+            shownValues = shownValues(session) - names.keys,
+            chatName = _state.value.save?.chatName?.trim()?.ifBlank { null }
+        )
         val id = sessionId
         viewModelScope.launch {
-            val result = shelf.save(p, conversation, replace, names)
+            val result = shelf.save(p, conversation, replace, extras)
             if (id != sessionId) return@launch
             _state.update { it.copy(busy = false) }
             when (result) {
@@ -415,7 +431,10 @@ class ImportViewModel(
                     discardSession()
                     show(Screen.Home, clearStack = true)
                     if (_state.value.shelf !is ShelfView.Ready) loadShelf()
-                    openSavedChat(result.chatId, fallbackTitle = names.values.joinToString(", "))
+                    openSavedChat(
+                        result.chatId,
+                        fallbackTitle = extras.chatName ?: defaultChatTitle(names, fallback = "")
+                    )
                     notice(Notice.SAVED, result.added)
                 }
 
@@ -449,6 +468,20 @@ class ImportViewModel(
                 session.display.reveal(alias)?.takeIf { it.kind == ValueKind.NAME }?.let { alias to it.value }
             }.toMap()
 
+    /**
+     * Step 13c (ADR 0021): what the screen may put back over tags in the
+     * checked temporary chat: names of members and of people mentioned, and
+     * links, from the messages that were kept. Never phone numbers, emails, ID
+     * numbers or secrets. Worked out once per session (a regex pass over the chat).
+     */
+    private fun shownValues(session: SessionState): Map<Alias, String> {
+        valuesCache?.let { (cached, values) -> if (cached === session) return values }
+        val kept = session.messages.filter { it.sequence !in session.excluded }
+        val values = session.display.namesAndLinks(kept.map { it.maskedText }, kept.mapNotNull { it.senderAlias })
+        valuesCache = session to values
+        return values
+    }
+
     // ---- saved chats (step 9b) -------------------------------------------------
 
     fun retryShelf() = loadShelf()
@@ -470,7 +503,14 @@ class ImportViewModel(
                     } else {
                         chats.collect { list ->
                             _state.update {
-                                it.copy(shelf = if (list.isEmpty()) ShelfView.Empty else ShelfView.Ready(list))
+                                it.copy(
+                                    shelf = if (list.isEmpty()) ShelfView.Empty else ShelfView.Ready(list),
+                                    // A rename shows at once in the open chat too.
+                                    saved = it.saved?.let { v ->
+                                        list.firstOrNull { c -> c.chatId == v.chatId }
+                                            ?.let { c -> v.copy(title = c.title, customName = c.customName) } ?: v
+                                    }
+                                )
                             }
                         }
                     }
@@ -489,7 +529,8 @@ class ImportViewModel(
                     chatId,
                     summary?.title ?: fallbackTitle,
                     summary?.messages ?: 0,
-                    summary?.needsCheck ?: false
+                    summary?.needsCheck ?: false,
+                    customName = summary?.customName
                 ),
                 view = ViewPrefs(mode = ViewMode.MASKED)
             )
@@ -497,8 +538,26 @@ class ImportViewModel(
         show(Screen.SavedChat, clearStack = false)
         savedJob = viewModelScope.launch {
             val names = shelf.memberNames(chatId)
-            _state.update { s -> s.copy(saved = s.saved?.takeIf { it.chatId == chatId }?.copy(names = names)) }
+            // Members' names win over anything stored apart for the same tag.
+            val values = shelf.shownValues(chatId) + names
+            _state.update { s ->
+                s.copy(saved = s.saved?.takeIf { it.chatId == chatId }?.copy(names = names, values = values))
+            }
             loadPage(chatId)
+        }
+    }
+
+    /**
+     * Step 13c: gives the open saved chat the person's own name; blank goes
+     * back to the default title. The list and the open chat update from the
+     * stored row, so a failed write changes nothing on screen.
+     */
+    fun renameSaved(name: String) {
+        val chatId = _state.value.saved?.chatId ?: return
+        viewModelScope.launch {
+            if (!shelf.rename(chatId, name.replace('\n', ' ').trim().take(MAX_CHAT_NAME_CHARS))) {
+                notice(Notice.RENAME_FAILED)
+            }
         }
     }
 
@@ -552,6 +611,13 @@ class ImportViewModel(
     private fun openNames(s: AppState): Map<Alias, String>? = when {
         s.saved != null -> s.saved.names
         verified != null && s.session != null -> memberNames(s.session)
+        else -> null
+    }
+
+    /** Names and links for what is open (step 13c), or null when no checked chat is open. */
+    private fun openValues(s: AppState): Map<Alias, String>? = when {
+        s.saved != null -> s.saved.values
+        verified != null && s.session != null -> shownValues(s.session)
         else -> null
     }
 
@@ -630,7 +696,8 @@ class ImportViewModel(
         val s = _state.value
         val names = openNames(s) ?: return
         val period = if (s.screen == Screen.Statistics) s.stats?.period ?: Period.ALL else Period.ALL
-        _state.update { it.copy(find = FindView(names, filter = filter, period = period, me = me)) }
+        val values = openValues(s) ?: names
+        _state.update { it.copy(find = FindView(names, values, filter = filter, period = period, me = me)) }
         show(Screen.Search, clearStack = false)
         runFind()
     }
@@ -852,7 +919,8 @@ class ImportViewModel(
     fun openAssist() {
         val s = _state.value
         val names = openNames(s) ?: return
-        if (s.assist == null) _state.update { it.copy(assist = AssistView(names, me = me)) }
+        val values = openValues(s) ?: names
+        if (s.assist == null) _state.update { it.copy(assist = AssistView(names, values, me = me)) }
         show(Screen.Assist, clearStack = false)
         loadAssistModel()
         val id = sessionId
@@ -999,7 +1067,7 @@ class ImportViewModel(
                     val messages = input.within(view.period).messages
                     when (view.tab) {
                         AssistTab.ASK -> {
-                            val answer = assistant.ask(messages, view.question, view.names, onPiece)
+                            val answer = assistant.ask(messages, view.question, view.values, onPiece)
                             ({ v: AssistView -> v.copy(answer = answer) })
                         }
 
@@ -1011,12 +1079,12 @@ class ImportViewModel(
                         }
 
                         AssistTab.REPLY -> {
-                            val replies = assistant.replies(messages, view.intent, view.me, view.names, onPiece)
+                            val replies = assistant.replies(messages, view.intent, view.me, view.values, onPiece)
                             ({ v: AssistView -> v.copy(replies = replies) })
                         }
 
                         AssistTab.TIMETABLE -> {
-                            val table = assistant.timetable(messages, view.request, view.names, onPiece)
+                            val table = assistant.timetable(messages, view.request, view.values, onPiece)
                             ({ v: AssistView -> v.copy(timetable = table) })
                         }
 
@@ -1206,6 +1274,7 @@ class ImportViewModel(
         review = null
         verified = null
         prepared = null
+        valuesCache = null
         savedJob?.cancel()
         savedJob = null
         forgetChatTools()
@@ -1275,6 +1344,8 @@ class ImportViewModel(
     private fun notice(notice: Notice, count: Int = 0) = _state.update { it.copy(notice = notice, noticeCount = count) }
 
     companion object {
+        private const val PERSON = "PERSON"
+        private const val URL = "URL"
         private const val PROGRESS_STEP = 500
         private const val MAX_QUERY = 100
         private const val SAVED_PAGE = 500

@@ -1,6 +1,6 @@
 # 0015. Choose the destination before import, save only checked chats, and keep member names for the screen
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR 0021](0021-names-links-keep-as-is-chat-names.md) (saved chats also keep names of people mentioned and links)
 - Date: 2026-12-12
 
 ## Context

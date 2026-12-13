@@ -1,9 +1,5 @@
 package io.github.swastikamondal24.chatsmadeeasier.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.PersistableBundle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +38,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistModel
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistTab
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistView
+import io.github.swastikamondal24.chatsmadeeasier.ui.LinkRow
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppCard
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.Muted
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.OnDeviceBadge
@@ -51,6 +48,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.components.QuietButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SectionLabel
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.StatRow
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.TopBar
+import io.github.swastikamondal24.chatsmadeeasier.ui.copySensitive
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.LocalAppColors
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
 import java.time.LocalDateTime
@@ -79,14 +77,15 @@ class AssistActions(
  * Step 13: the on-device model working on the open chat. Six tabs share one
  * screen: pick what to do, which period the model may read, type, run.
  *
- * Everything the view model holds is masked (tags). This screen puts members'
- * names back with [Names.restore] only when drawing and copying, the same as
- * the chat screens show names over tags.
+ * Everything the view model holds is masked (tags). This screen puts names
+ * and links back with [Names.restore] only when drawing and copying, the same
+ * as the chat screens show names over tags (step 13c: people mentioned and
+ * links too, and tags the model wrote loosely, like "Person 2").
  */
 @Composable
 fun AssistScreen(view: AssistView, actions: AssistActions) {
-    val shown: (String) -> String = { Names.restore(it, view.names) }
-    val name: (Alias) -> String = { view.names[it] ?: it.value }
+    val shown: (String) -> String = { Names.restore(it, view.values) }
+    val name: (Alias) -> String = { view.names[it] ?: view.values[it] ?: it.value }
     val context = LocalContext.current
     val modelReady = view.model == AssistModel.READY
     val canRun = modelReady && !view.running && !view.needsCheck
@@ -199,7 +198,23 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                         } else {
                             Text(shown(answer.text), style = MaterialTheme.typography.bodyLarge)
                             Muted(stringResource(R.string.assist_read_count, answer.read.toString()))
+                            QuietButton(
+                                stringResource(R.string.assist_copy),
+                                { copySensitive(context, shown(answer.text)) }
+                            )
                         }
+                    }
+                    // Step 13c: the links the answer gives, then any others in the messages it used.
+                    val links = remember(answer, view.values) {
+                        (listOf(answer.text) + answer.sources.map { it.second.maskedText })
+                            .flatMap { Names.found(it, view.values) }
+                            .distinct()
+                            .filter { it.category == "URL" }
+                            .mapNotNull { view.values[it] }
+                    }
+                    if (links.isNotEmpty()) {
+                        SectionLabel(stringResource(R.string.assist_links))
+                        AppCard(Modifier.testTag("assist_links")) { links.forEach { LinkRow(it) } }
                     }
                     if (answer.sources.isNotEmpty()) SectionLabel(stringResource(R.string.assist_sources))
                     answer.sources.forEach { (n, m) ->
@@ -538,14 +553,3 @@ private fun tabLabel(tab: AssistTab): String = stringResource(
         AssistTab.SHARE -> R.string.assist_tab_share
     }
 )
-
-/**
- * Copies with names put back, marked sensitive so Android 13+ hides it from
- * the clipboard preview and keyboards' clipboard suggestions. The string key
- * is ClipDescription.EXTRA_IS_SENSITIVE, written out so it compiles for API 29.
- */
-private fun copySensitive(context: Context, text: String) {
-    val clip = ClipData.newPlainText("Chats Made Easier", text)
-    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
-}

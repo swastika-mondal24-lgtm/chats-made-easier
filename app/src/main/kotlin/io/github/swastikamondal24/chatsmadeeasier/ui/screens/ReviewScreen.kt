@@ -32,6 +32,7 @@ import io.github.swastikamondal24.chatsmadeeasier.R
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewAction
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewFinding
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewItem
+import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewPolicy
 import io.github.swastikamondal24.chatsmadeeasier.core.privacyverify.FindingCategory
 import io.github.swastikamondal24.chatsmadeeasier.importing.SessionState
 import io.github.swastikamondal24.chatsmadeeasier.importing.ViewPrefs
@@ -262,6 +263,8 @@ private fun OriginalCard(session: SessionState, item: ReviewItem, view: ViewPref
 
 @Composable
 private fun Actions(item: ReviewItem, finding: ReviewFinding?, busy: Boolean, onAction: (ReviewAction) -> Unit) {
+    // A "keep as written" on a password, card, bank or ID number waits here for a second yes.
+    var confirmKeep by remember { mutableStateOf<ReviewAction.KeepAsIs?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         if (finding != null && finding.canMask) {
             PrimaryButton(
@@ -298,6 +301,32 @@ private fun Actions(item: ReviewItem, finding: ReviewFinding?, busy: Boolean, on
             )
             Muted(stringResource(R.string.review_not_sensitive_note))
         }
+        // Step 13c: the third choice, keep the text as written. Not next to "This is not
+        // private", which already keeps the text for names and places flagged by mistake.
+        if (finding != null && finding.canKeepAsIs && !finding.canMarkNotSensitive) {
+            val keep: (Boolean) -> Unit = { everywhere ->
+                val action = ReviewAction.KeepAsIs(item.sequence, finding.id, everywhere)
+                if (ReviewPolicy.needsConfirmToKeep(finding.category)) confirmKeep = action else onAction(action)
+            }
+            SecondaryButton(
+                stringResource(R.string.review_keep),
+                { keep(false) },
+                Modifier.testTag("keep_as_is"),
+                enabled = !busy
+            )
+            if (finding.sameValueElsewhere > 0) {
+                SecondaryButton(
+                    pluralStringResource(
+                        R.plurals.review_keep_everywhere,
+                        finding.sameValueElsewhere,
+                        finding.sameValueElsewhere
+                    ),
+                    { keep(true) },
+                    enabled = !busy
+                )
+            }
+            Muted(stringResource(R.string.review_keep_note))
+        }
         SecondaryButton(
             stringResource(R.string.review_leave_out),
             { onAction(ReviewAction.Exclude(item.sequence)) },
@@ -307,5 +336,19 @@ private fun Actions(item: ReviewItem, finding: ReviewFinding?, busy: Boolean, on
         )
         Muted(stringResource(R.string.review_leave_out_note))
         if (item.blocked) Muted(stringResource(R.string.review_blocked_note))
+    }
+    confirmKeep?.let { action ->
+        AlertDialog(
+            onDismissRequest = { confirmKeep = null },
+            title = { Text(stringResource(R.string.review_keep_secret_title)) },
+            text = { Text(stringResource(R.string.review_keep_secret_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmKeep = null
+                    onAction(action)
+                }) { Text(stringResource(R.string.review_keep_secret_confirm), color = LocalAppColors.current.blocked) }
+            },
+            dismissButton = { TextButton(onClick = { confirmKeep = null }) { Text(stringResource(R.string.cancel)) } }
+        )
     }
 }

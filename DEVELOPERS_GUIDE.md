@@ -1993,3 +1993,159 @@ again" (refused, as for all of Assist).
   from synthetic chats with known answers and known moods before any
   fine-tuning. `ImportViewModel` keeps growing; Assist should move to its
   own controller.
+
+## 22. Names and links in answers, "Keep as it is", chat names (Phase 2, step 13c)
+
+Decision record: [ADR 0021](docs/adr/0021-names-links-keep-as-is-chat-names.md).
+
+### Purpose
+
+Four fixes asked for after testing on the S24+:
+
+1. AI answers showed tags such as PERSON_2 instead of names.
+2. Links (and links to files) should come back when the person asks.
+3. Review needed a third choice besides hiding a value or leaving the message
+   out: keep the text as it is.
+4. A saved chat should be able to have its own name.
+
+### Why tags were still showing
+
+- `Names.restore` matched only `PERSON_2`; small models also write
+  "Person_2", "PERSON 2", "person-2" and "Person2".
+- Only senders had names. People who are only mentioned (and ambiguous first
+  names, which get their own tag) had nothing to put back.
+
+### Architecture
+
+```
+temporary chat: LocalDisplay.namesAndLinks(kept messages)  -- PERSON and URL only
+saved chat:     participants.display_name + shown_values   -- same two families
+        |
+        v
+AssistView.values / FindView.values / SavedChatView.values  (memory only)
+        |
+        +-> Names.toTags(question, values)   people only -> the prompt has tags
+        +-> Names.restore(text, values)      tolerant, one pass -> the screen
+        +-> Names.found(text, values)        which links an answer gives -> Links list
+```
+
+| File | Responsibility |
+|---|---|
+| `core/assist/Names.kt` | Tolerant `restore`, `found`; `toTags` now uses every person's name, never links |
+| `core/assist/ContextPicker.kt` | LINK and FILE question types; links and files listed even when no topic word matches; shared files are searchable by name |
+| `core/assist/ChatContext.kt` | `fileName`, `isFile`; the model sees `<file: Notes.pdf>` |
+| `core/assist/Prompts.kt` | Explains `<file: ...>`; "if asked for links or files, list every one" |
+| `core/ingestion/Display.kt` | `namesAndLinks`: the one place that decides what may be shown over a tag |
+| `core/ingestion/ReviewSession.kt` | `ReviewAction.KeepAsIs`, `ReviewPolicy.canKeepAsIs` and `needsConfirmToKeep`, `ReviewDecisions.keptAsIs` |
+| `core/storage/Entities.kt`, `ChatDatabase.kt` | `conversations.custom_name`, table `shown_values`, schema version 3 with an automatic migration |
+| `core/storage/ConversationStore.kt` | `save(..., shownValues, chatName)`, `shownValues`, `rename`; cleans and bounds everything |
+| `app/importing/Saving.kt` | `SaveExtras`, `defaultChatTitle`, new shelf calls |
+| `app/importing/ImportViewModel.kt` | `shownValues(session)` (cached per session), `setSaveName`, `renameSaved` |
+| `app/ui/Links.kt` | `LinkRow` (Copy, Open), `Links.webUri` (http and https only), shared `copySensitive` |
+| `app/ui/screens/*` | Links list under answers; name field on the save screen; Rename; "Keep as it is" with a second check for secrets |
+
+### Kotlin and Android notes
+
+- `Regex.replace(text) { m -> ... }` takes a function, like Python's
+  `re.sub(pattern, fn, text)`. Doing every tag in one call means a restored
+  link is never scanned again.
+- `ConcurrentHashMap.getOrPut` caches one compiled pattern per set of tag
+  families, like `functools.lru_cache` on a function that builds a regex.
+- `Map - keys` (`shownValues(session) - names.keys`) returns a new map
+  without those keys, like a Python dict comprehension that skips them.
+- A Kotlin interface can give a function a body
+  (`suspend fun rename(...): Boolean = false`), so test fakes that do not
+  need it still compile. C++ analogy: a virtual function with a default
+  implementation instead of a pure virtual one.
+- Room `@Insert(onConflict = OnConflictStrategy.IGNORE)` is SQL's
+  `INSERT OR IGNORE`: a value already stored for an alias is kept.
+- An `Intent(ACTION_VIEW, uri)` with `CATEGORY_BROWSABLE` asks Android for an
+  app that can open a web link (the browser). The app needs no internet
+  permission for that; the browser does the fetching.
+
+### Decisions and alternatives
+
+- **Tolerant reading instead of a stricter prompt only.** Small models vary
+  however clear the prompt is; reading "Person 2" correctly is cheap and
+  tested. "person 2" in lower case with a space stays as written, because it
+  is more often ordinary language.
+- **Only names and links.** Phone numbers, emails and IDs are not needed to
+  make answers readable, and storing them would make a stolen phone worse.
+- **The store filters values itself.** `ConversationStore.save` drops every
+  alias family except PERSON and URL, and every alias that is not in the saved
+  messages, whatever the app passes (defence in depth).
+- **"Keep as it is" next to "Hide", not next to "This is not private".** The
+  two would do the same thing on screen; "not private" stays the low-risk
+  correction, "keep as it is" the informed choice, counted apart.
+- **No tap-to-open inside answer text.** A separate Links list shows the
+  whole link and an explicit Open button.
+
+### How to test
+
+Unit tests (no phone):
+
+```
+./gradlew :core:assist:test :core:ingestion:test :app:testDebugUnitTest
+```
+
+- `LanguageAndNamesTest`: loose tags become names; "every person 2 slices"
+  stays; a restored link that contains "PERSON_1" is not changed again;
+  `found` lists links in order; `toTags` never touches links.
+- `ContextPickerTest`: "give me all the links", "send the drive link" and
+  "links bhejo" reach the link messages; a topic match comes first; "send the
+  physics pdf" finds the shared file; file names in prompt lines.
+- `ReviewSessionTest`: keep as it is survives the final full check, is
+  counted apart, can be undone, works "everywhere", is refused for unknown
+  findings; secrets need a second yes; `namesAndLinks` never returns a phone.
+- `SavingFlowTest`: a typed chat name and the link reach the shelf; the open
+  chat shows the link; rename updates the title; a blank name keeps the
+  members' names.
+- `AssistFlowTest`: the link never reaches the prompt; "Url 1" and "Person 2"
+  in the model's answer come back as the link and the name.
+
+Device tests (`:core:storage:connectedDebugAndroidTest`, run by CI):
+`linksAndNamesOfPeopleMentionedAreKeptOnlyForTheirTagsAndGoWithTheChat` and
+`aChatCanBeRenamedAndGoBackToItsDefaultTitle`.
+
+On the S24+:
+
+1. Import a chat that has a link and a name mentioned by someone who never
+   writes. Ask "give me all the links": the answer lists them and a Links list
+   appears under it with Copy and Open. Ask "what did <that name> say": the
+   answer shows the name, not a tag.
+2. Import a chat with a phone number written in words ("nine eight seven
+   ..."): review offers Hide, Keep as it is, Leave this message out. Keep as it
+   is, finish: the number stays in the saved text. Try a card number: a
+   second question appears first.
+3. Save a new chat with a name: Home lists it by that name. Open it, Rename,
+   clear the name: the members' names come back.
+4. Open a chat saved before this update: it opens normally (database version
+   3). Its links show as tags until another export is added.
+
+Edge cases and expected results:
+
+| Case | Expected |
+|---|---|
+| The model writes "Person 2", "person-2" or "PERSON 2" | The name is shown |
+| The model writes "person 2" (lower case, space) | Left as written |
+| A tag with no stored value (PHONE_1, EMAIL_1) | Stays a tag |
+| A link without http(s) ("example.com/x", "intent:...") | Copy only, no Open |
+| A link longer than 2,048 characters | Not saved; shown as a tag in a saved chat |
+| A chat name with line breaks or over 80 characters | One line, cut at 80 |
+| "Keep as it is" on text that looks like a tag (someone typed "PERSON_1") | Not offered |
+| A chat saved before this update | Opens; no names of people mentioned or links until the next export |
+
+### Flags
+
+- **Security:** saved chats now keep names of people mentioned and links
+  (THREAT_MODEL T34), and kept-as-is text can include a secret the person
+  confirmed (T35). Both stay encrypted on the phone. Any future off-phone
+  feature must scan the text again before it leaves.
+- **Performance:** `namesAndLinks` is one regex pass over the kept messages
+  (tens of milliseconds for 50,000 messages), done once per session and
+  cached. Restoring is one pass per string drawn, with the pattern compiled
+  once.
+- **Technical debt:** the 3.json schema file was written by a script from
+  2.json (the Android SDK is not available where this was built); CI's schema
+  check compares it with what Room generates. Mentioned names are only as
+  good as the masking engine's name detection.

@@ -52,11 +52,12 @@ class StoreShelf(private val storage: SavedChatStorage) : ChatShelf {
                         val names = (store.memberNames(c.chatId) as? Outcome.Ok)?.value.orEmpty()
                         SavedChatSummary(
                             c.chatId,
-                            titleOf(names, c.maskedTitle),
+                            c.customName ?: defaultChatTitle(names, c.maskedTitle),
                             c.updatedAt,
                             c.messageCount,
                             c.participantCount,
-                            c.needsReverification
+                            c.needsReverification,
+                            c.customName
                         )
                     }
                 }
@@ -92,10 +93,11 @@ class StoreShelf(private val storage: SavedChatStorage) : ChatShelf {
         prepared: PreparedSave,
         conversation: VerifiedConversation,
         replace: Boolean,
-        memberNames: Map<Alias, String>
+        extras: SaveExtras
     ): SaveOutcome {
         val ticket = (prepared as? Prepared)?.ticket ?: return SaveOutcome.Failed(SaveFailure.FAILED)
-        return when (val r = store.save(ticket, conversation, replace, memberNames)) {
+        val r = store.save(ticket, conversation, replace, extras.memberNames, extras.shownValues, extras.chatName)
+        return when (r) {
             is SaveResult.Saved -> SaveOutcome.Saved(r.chatId, r.added, r.matched, r.replaced)
             is SaveResult.NotSaved -> SaveOutcome.NotSaved(planOf(r.preview))
             is SaveResult.Failed -> SaveOutcome.Failed(failureOf(r.error))
@@ -113,6 +115,12 @@ class StoreShelf(private val storage: SavedChatStorage) : ChatShelf {
 
     override suspend fun memberNames(chatId: ChatId): Map<Alias, String> =
         (store.memberNames(chatId) as? Outcome.Ok)?.value.orEmpty()
+
+    override suspend fun shownValues(chatId: ChatId): Map<Alias, String> =
+        (store.shownValues(chatId) as? Outcome.Ok)?.value.orEmpty()
+
+    override suspend fun rename(chatId: ChatId, name: String): Boolean =
+        (store.rename(chatId, name) as? Outcome.Ok)?.value == true
 
     /** Reads the whole chat a page at a time (for statistics and search, step 11). */
     override suspend fun allMessages(chatId: ChatId): List<AnalysisMessage>? {
@@ -137,13 +145,6 @@ class StoreShelf(private val storage: SavedChatStorage) : ChatShelf {
     override suspend fun deleteAll(): Boolean = storage.deleteAll() is ResetResult.Completed
 
     private companion object {
-        fun titleOf(names: Map<Alias, String>, masked: String): String {
-            if (names.isEmpty()) return masked
-            val sorted = names.entries.sortedBy { it.key.number }.map { it.value }
-            val shown = sorted.take(3).joinToString(", ")
-            return if (sorted.size > 3) "$shown +${sorted.size - 3}" else shown
-        }
-
         fun planOf(p: SavePreview): SavePlan = when (p) {
             is SavePreview.NewChat -> SavePlan.New(p.messages)
             is SavePreview.Append -> SavePlan.Append(p.newMessages, p.matched)
