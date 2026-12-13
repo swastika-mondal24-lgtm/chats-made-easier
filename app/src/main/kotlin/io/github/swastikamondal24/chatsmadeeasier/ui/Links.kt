@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.net.toUri
 import io.github.swastikamondal24.chatsmadeeasier.R
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.QuietButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
@@ -41,7 +42,7 @@ object Links {
             text.startsWith("www.", ignoreCase = true) -> "https://$text"
             else -> return null
         }
-        val uri = Uri.parse(web)
+        val uri = web.toUri()
         val scheme = uri.scheme?.lowercase()
         return uri.takeIf { (scheme == "https" || scheme == "http") && !it.host.isNullOrBlank() }
     }
