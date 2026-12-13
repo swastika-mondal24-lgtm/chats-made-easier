@@ -307,7 +307,6 @@
     <string name="close_title">Close this chat?</string>
     <string name="close_body">It will be cleared from memory. Nothing was saved, so you would need to share it again.</string>
     <!-- Saved chats (step 9b) -->
-    <string name="saved_title">Saved chats</string>
     <string name="saved_empty">No saved chats yet. Open an export and choose to save it.</string>
     <string name="saved_loading">Opening saved chats…</string>
     <string name="saved_row_detail">%1$s · %2$s</string>
