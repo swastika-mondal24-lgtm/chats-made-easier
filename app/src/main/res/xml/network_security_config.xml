@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Step 14a (ADR 0024): the only network use is the optional cloud AI.
+    - No plain HTTP anywhere (cleartextTrafficPermitted="false").
+    - Only the phone's built-in certificate authorities are trusted, not ones
+      a user or a device policy added, so an installed "inspection"
+      certificate cannot read the API key or the chat text in transit.
+    The code also refuses any host but the chosen provider's (core:cloud).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

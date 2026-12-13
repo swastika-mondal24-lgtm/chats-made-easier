@@ -3,12 +3,18 @@
     The manifest tells Android what the app is and what it may do.
 
     Privacy decisions made here (see docs/PRIVACY_DESIGN.md):
-    - No <uses-permission> entries at all. Without INTERNET, Android itself
-      prevents the app from sending anything off the phone (ADR 0007).
+    - One permission only: INTERNET (step 14a, ADR 0024), for the optional
+      cloud AI the person turns on with their own key. It is off by default;
+      until then nothing opens a connection. Requests go straight to the
+      provider's host (no server of ours), HTTPS only: the network security
+      config below forbids plain HTTP and trusts only the system's certificate
+      authorities. CI fails if any other permission appears.
     - allowBackup="false" and the data-extraction rules keep app data out of
       Google cloud backups and phone-to-phone transfers.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"
@@ -16,6 +22,7 @@
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.ChatsMadeEasier">
 

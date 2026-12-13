@@ -33,3 +33,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0021](0021-names-links-keep-as-is-chat-names.md) | Real names and links in answers, "Keep as it is" in review, a name for each saved chat | Accepted |
 | [0022](0022-people-questions-timetable-work-share.md) | Questions about people from counted evidence, timetable dates worked out in code, work sharing with claims and topic fit | Accepted |
 | [0023](0023-screen-capture-setting-and-subtasks.md) | Allow screenshots and screen recording as a setting (off by default); the model breaks one task into subtasks, shared by activity, experience, evenly or the person's rule | Accepted |
+| [0024](0024-cloud-ai-own-key-no-server.md) | Optional cloud AI (Claude first) with the person's own key, straight from the phone with no server; masked by default, unmasked as a confirmed opt-in; INTERNET is the only permission | Accepted |

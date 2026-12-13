@@ -26,7 +26,7 @@
     <string name="home_title">Make sense of your chats.</string>
     <string name="home_body">Import a WhatsApp conversation. Check what is private before anything else happens.</string>
     <string name="home_privacy_title">Stays on this phone</string>
-    <string name="home_privacy_body">The app has no internet access. Your chat is read here, in memory. Only if you choose to save it, the checked, masked chat is stored encrypted on this phone.</string>
+    <string name="home_privacy_body">Everything runs on this phone unless you turn on cloud AI below. Your chat is read here, in memory. Only if you choose to save it, the checked, masked chat is stored encrypted on this phone.</string>
     <string name="home_how_title">How to export a chat</string>
     <string name="home_how_1">Open the chat in WhatsApp and tap the menu (⋮).</string>
     <string name="home_how_2">Choose More, then Export chat. “Without media” is faster.</string>
@@ -488,7 +488,7 @@
     <string name="home_model">On-device model</string>
     <string name="model_kicker">On-device model</string>
     <string name="model_title">Set up the on-device model</string>
-    <string name="model_intro">Summaries and questions (coming next) run on this phone with a model file you add once. The app has no internet permission, so it cannot download it: download the file yourself, then pick it here.</string>
+    <string name="model_intro">Summaries and questions (coming next) run on this phone with a model file you add once. The app does not download models: download the file yourself, then pick it here.</string>
     <string name="model_none">No model yet</string>
     <string name="model_how">Download one of these exact files from Hugging Face (on this phone or a computer, then copy it to the phone), and pick it below.</string>
     <string name="model_spec_line">%1$s · file %2$s · from %3$s</string>
@@ -638,4 +638,34 @@
     <string name="assist_move_cancel">Cancel</string>
     <string name="assist_suggested">Suggested</string>
     <string name="assist_note">Runs only on this phone. The model reads masked text; names are put back on your screen. It can be wrong, so check important answers against the messages.</string>
+    <!-- Step 14a: cloud AI (ADR 0024) -->
+    <string name="cloud_title">Cloud AI: %1$s</string>
+    <string name="cloud_off">Off: Assist uses the model on this phone. Nothing leaves the phone.</string>
+    <string name="cloud_on">On: Assist sends the text it needs to this provider, straight from your phone, with your key.</string>
+    <string name="cloud_key_label">Your API key</string>
+    <string name="cloud_key_save">Save key</string>
+    <string name="cloud_key_saved">Key saved, encrypted on this phone. It is never shown again.</string>
+    <string name="cloud_key_delete">Delete key</string>
+    <string name="cloud_key_bad">That does not look like a key for this provider. It starts with %1$s.</string>
+    <string name="cloud_masked">Send masked text (recommended): names, numbers and links stay as tags like PERSON_2</string>
+    <string name="cloud_unmasked">Send real names and links: better answers, less privacy</string>
+    <string name="cloud_unmasked_title">Send real names and links?</string>
+    <string name="cloud_unmasked_body">%1$s will receive the real names of people in the chat and the links shared in it. Phone numbers, emails and other secrets stay masked. The provider\'s own data rules apply.</string>
+    <string name="cloud_unmasked_yes">Send names and links</string>
+    <string name="cloud_how">Your key goes only to the provider. Before each request the app checks the text again and stops it if anything still looks private. Turn this off at any time.</string>
+    <string name="cloud_badge_masked">Cloud: %1$s, masked</string>
+    <string name="cloud_badge_unmasked">Cloud: %1$s, names</string>
+    <string name="cloud_consent_title">Use %1$s for this chat?</string>
+    <string name="cloud_consent_masked">The messages Assist needs will be sent to %1$s as masked text: names, numbers and links appear only as tags like PERSON_2. The provider\'s own data rules apply. Asked once each time you open a chat.</string>
+    <string name="cloud_consent_unmasked">The messages Assist needs will be sent to %1$s with real names and links. Phone numbers, emails and other secrets stay masked. The provider\'s own data rules apply. Asked once each time you open a chat.</string>
+    <string name="cloud_consent_yes">Send</string>
+    <string name="cloud_error_no_key">No key is saved for cloud AI. Add it on the home screen, or turn cloud AI off.</string>
+    <string name="cloud_error_bad_key">The provider did not accept your key. Check it on the home screen.</string>
+    <string name="cloud_error_rate">Too many requests, or the account has no credit left. Try again later.</string>
+    <string name="cloud_error_busy">The provider is busy. Try again in a minute.</string>
+    <string name="cloud_error_rejected">The provider rejected the request. Try a shorter period.</string>
+    <string name="cloud_error_refused">The cloud model declined to answer this. Try asking differently.</string>
+    <string name="cloud_error_private">Nothing was sent: the text still looked private (for example a phone number in your question). Remove it and try again.</string>
+    <string name="cloud_error_network">No connection to the provider. Check the internet and try again.</string>
+    <string name="cloud_error_bad_reply">The reply could not be read. Try again.</string>
 </resources>

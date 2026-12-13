@@ -1,6 +1,6 @@
 # Builds the app and runs every automated check on each pull request and on
 # pushes to main: dependency pinning, wrapper integrity, compilation (debug and
-# release), unit tests, Android Lint, ktlint, the no-permissions rule, the
+# release), unit tests, Android Lint, ktlint, the permissions rule (INTERNET only), the
 # committed database schema, 16 KB page alignment of native libraries, and
 # (job `device-tests`) the encrypted-storage tests on Android emulators.
 name: android
@@ -108,7 +108,7 @@ jobs:
             exit 1
           done
 
-      - name: Check that the app requests no permissions
+      - name: Check that the app requests only the allowed permissions (ADR 0024)
         run: |
           tools/ci/check_permissions.sh "$APP_ID" \
             app/build/outputs/apk/debug/app-debug.apk \

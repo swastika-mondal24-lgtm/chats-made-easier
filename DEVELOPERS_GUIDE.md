@@ -2342,3 +2342,100 @@ through a priority queue keyed by the criterion.
   real chats around others (T38).
 - **Accuracy:** a 2B model can produce vague subtasks. The list is editable,
   and the rule is applied only within valid members.
+
+## 25. Cloud AI with your own key, no server (Phase 2, step 14a)
+
+Decision record: [ADR 0024](docs/adr/0024-cloud-ai-own-key-no-server.md).
+
+**Purpose.** Assist can use a cloud model (Claude first) instead of the
+on-device Gemma when the person turns it on and saves their own API key. It
+is off by default. The phone talks straight to the provider, with no server
+of ours in between.
+
+**Architecture.**
+
+```
+Assist (VM) --TextGenerator--> CloudGenerator (core:cloud)
+                                 1. OutgoingCheck: residual scan of the masked prompt
+                                 2. Unmasker.reveal (UNMASKED only: names, links)
+                                 3. ClaudeClient -> HttpTransport (HTTPS, host allow list)
+                                 4. stream text_delta pieces -> screen
+                                 5. Unmasker.hide (reply back to tags)
+key: ApiKeyVault (core:storage, Keystore AES-GCM) <- AppCloudAccess (app)
+```
+
+**Files.**
+
+| File | Responsibility |
+|---|---|
+| `core/cloud/CloudProvider.kt` | Providers and their single allowed host; `SendMode` (MASKED, UNMASKED). |
+| `core/cloud/HttpTransport.kt` | One POST with a streamed reply. `UrlConnectionTransport` refuses anything but HTTPS to an allowed host and follows no redirects. |
+| `core/cloud/Json.kt` | A small JSON writer and reader, with depth and size limits. No library. |
+| `core/cloud/ClaudeClient.kt` | Builds the Messages API request and reads the server-sent events. |
+| `core/cloud/OutgoingCheck.kt` | The last privacy check, plus `Unmasker` for unmasked mode. |
+| `core/cloud/CloudGenerator.kt` | All of the above behind `TextGenerator`. |
+| `core/cloud/CloudException.kt` | A closed list of failure kinds. Never holds text or the key. |
+| `core/storage/ApiKeyVault.kt` | Encrypted key files, one per provider. |
+| `core/storage/ApiKeyVaultFactory.kt` | The Android factory (Keystore, noBackupFilesDir). |
+| `app/.../importing/CloudAccess.kt` | What the VM needs: the current choice and a generator. |
+| `app/.../cloud/AppCloudAccess.kt` | The settings in preferences, and the key in the vault. |
+| `app/.../ui/screens/CloudCard.kt` | The home-screen card: switch, key, masked or unmasked. |
+| `res/xml/network_security_config.xml` | No plain HTTP; system CAs only. |
+
+**How a request works.**
+1. `openAssist` reads `cloud.current()`. With cloud on, no local model is
+   loaded and the badge reads "Cloud: Claude, masked".
+2. `runAssist` and `splitAssistGoal` call `generatorFor`. The first run on an
+   open chat sets `cloudAsk`, and the dialog appears. `allowCloud()` runs it.
+3. `CloudGenerator.generate` runs on `Dispatchers.IO`, a pool of threads for
+   blocking I/O, like Python's `run_in_executor`. Cancelling the coroutine
+   stops reading at the next line of the stream.
+4. Server-sent events are plain text, one `data: {json}` line per event.
+   Python analogy: `for line in response.iter_lines()`. Only
+   `content_block_delta` with `text_delta` is shown. `message_delta` brings
+   the stop reason, and "refusal" means the model declined.
+
+**Kotlin notes.**
+- `fun ApiKeyVault.Companion.forApp(...)` is an extension on the companion
+  object, which acts like a class's static methods. It is declared in a
+  separate file, so the vault's logic compiles and tests on the plain JVM.
+  It is like a C++ free function that is a friend of the class.
+- `Any?.field("a", "b")` walks parsed JSON the way `d.get("a", {}).get("b")`
+  does in Python.
+
+**Testing (S24+).**
+1. In the Claude Console, create an API key, or sign in with
+   `ant auth login` on a computer to manage keys. Never paste a key into a
+   chat or an issue.
+2. Home screen, "Cloud AI: Claude (Anthropic)":
+   - Paste the key and tap "Save key". Expect "Key saved", with the field gone.
+   - Turn the switch on.
+3. Open a chat, then Assist. Expect the badge "Cloud: Claude, masked".
+   - Ask a question. The dialog appears. Tap "Send". The answer streams in.
+   - Ask again. There is no dialog this time (once per open chat).
+4. Ask "call 98xxxxxxxx" with a real-looking 10-digit number. Expect "Nothing
+   was sent: the text still looked private".
+5. Edge cases:
+   - With airplane mode on, expect "No connection to the provider".
+   - With a wrong key (a fake one that starts with sk-ant-), expect "The
+     provider did not accept your key".
+6. Choose "Send real names and links" and confirm. The badge reads "names".
+   The answer shows real names, which the app sees as tags.
+7. Tap "Delete key". The switch turns off, and Assist uses the phone model
+   again.
+
+**Flags.**
+- **Security:**
+  - The key lives in memory as a `String` during a request. Java strings
+    cannot be wiped, and this is accepted for a short-lived request.
+  - Keystore protects the key at rest. It is not protected from malware on a
+    rooted phone (out of scope).
+- **Privacy:** the outgoing check lets LOW and MEDIUM findings through
+  (ADR 0024). Unmasked mode sends names. Both are documented choices.
+- **Cost:** requests are billed to the person's own account. `effort` "low"
+  for drafts and "medium" otherwise keeps cost down. The adaptive-thinking
+  budget is `MAX_TOKENS = 16000`.
+- **Technical debt:**
+  - Gemini and ChatGPT adapters come next.
+  - The JSON reader is minimal. If more of the API is needed, switch to the
+    official SDK (ADR 0024).

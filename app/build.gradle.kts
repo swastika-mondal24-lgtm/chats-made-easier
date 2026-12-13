@@ -75,6 +75,8 @@ dependencies {
     implementation(project(":core:llm"))
     // Step 13: prompts, context picking and result checks for Assist.
     implementation(project(":core:assist"))
+    // Step 14a (ADR 0024): optional cloud AI with the person's own key. No third-party library.
+    implementation(project(":core:cloud"))
 
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

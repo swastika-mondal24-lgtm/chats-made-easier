@@ -16,6 +16,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.assist.Read
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.TextGenerator
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Why
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.WorkShare
+import io.github.swastikamondal24.chatsmadeeasier.core.cloud.CloudException
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ActionResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.FinishResult
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportOptions
@@ -81,7 +82,9 @@ class ImportViewModel(
     /** Saved-chat storage (step 9b). [ChatShelf.NONE] means viewing only. */
     private val shelf: ChatShelf = ChatShelf.NONE,
     /** The on-device model (step 12). [ModelManager.NONE] means none in this build. */
-    private val models: ModelManager = ModelManager.NONE
+    private val models: ModelManager = ModelManager.NONE,
+    /** Cloud AI, when the person turned it on (step 14a, ADR 0024). [CloudAccess.NONE] keeps all on the phone. */
+    private val cloud: CloudAccess = CloudAccess.NONE
 ) : ViewModel() {
     private val _state = MutableStateFlow(AppState(shelf = if (shelf.available) ShelfView.Loading else ShelfView.Off))
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -118,6 +121,9 @@ class ImportViewModel(
     private var assistModel: LocalModel? = null
     private var assistLoad: Job? = null
     private var assistJob: Job? = null
+
+    // Step 14a: a run waiting for the person's agreement to use cloud AI.
+    private var pendingCloudRun: (() -> Unit)? = null
 
     init {
         if (shelf.available) loadShelf()
@@ -923,8 +929,19 @@ class ImportViewModel(
         val names = openNames(s) ?: return
         val values = openValues(s) ?: names
         if (s.assist == null) _state.update { it.copy(assist = AssistView(names, values, me = me)) }
+        // The setting may have changed on the home screen since Assist was last open.
+        val choice = cloud.current()
+        updateAssist {
+            if (it.cloud == choice) it else it.copy(cloud = choice, cloudAllowed = false, cloudError = null)
+        }
         show(Screen.Assist, clearStack = false)
-        loadAssistModel()
+        if (choice == null) {
+            loadAssistModel()
+        } else {
+            // A cloud model needs no local model: hundreds of MB stay free.
+            releaseAssistModel()
+            updateAssist { it.copy(model = AssistModel.READY, modelError = null) }
+        }
         val id = sessionId
         viewModelScope.launch {
             val members = openMessages()?.mapNotNullTo(LinkedHashSet()) { it.senderAlias }?.toList().orEmpty()
@@ -941,8 +958,8 @@ class ImportViewModel(
         updateAssist { it.copy(model = AssistModel.LOADING) }
         assistLoad = viewModelScope.launch {
             val loaded = models.load()
-            if (_state.value.screen != Screen.Assist) {
-                // The person left while it loaded: do not keep hundreds of MB for nothing.
+            if (_state.value.screen != Screen.Assist || _state.value.assist?.cloud != null) {
+                // The person left while it loaded, or switched to cloud AI: do not keep hundreds of MB for nothing.
                 loaded?.close()
                 return@launch
             }
@@ -1023,10 +1040,11 @@ class ImportViewModel(
      */
     fun splitAssistGoal() {
         val view = _state.value.assist ?: return
-        val model = assistModel ?: return
         if (view.running || view.goal.isBlank()) return
+        if (view.cloud == null && assistModel == null) return
+        val generator = generatorFor(view, assistModel) { splitAssistGoal() }?.model ?: return
         val id = sessionId
-        updateAssist { it.copy(running = true, streaming = "", failed = false) }
+        updateAssist { it.copy(running = true, streaming = "", failed = false, cloudError = null) }
         assistJob = viewModelScope.launch {
             val input = assistInput()
             if (id != sessionId) return@launch
@@ -1041,7 +1059,7 @@ class ImportViewModel(
                 val (tasks, split) = withContext(work) {
                     val inPeriod = input.within(view.period).messages
                     val all = input.messages.mapNotNullTo(LinkedHashSet()) { it.senderAlias }.toList()
-                    Assistant(generatorOf(model)).subtasks(
+                    Assistant(generator).subtasks(
                         inPeriod,
                         view.goal,
                         view.rule,
@@ -1065,6 +1083,10 @@ class ImportViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: CloudException) {
+                if (id == sessionId) {
+                    updateAssist { it.copy(running = false, streaming = "", failed = true, cloudError = e.kind) }
+                }
             } catch (e: Exception) {
                 if (id == sessionId) updateAssist { it.copy(running = false, streaming = "", failed = true) }
             }
@@ -1155,7 +1177,7 @@ class ImportViewModel(
         val withoutModel = (view.tab == AssistTab.MOOD && view.model != AssistModel.LOADING) ||
             (view.tab == AssistTab.ASK && view.aboutPeople) ||
             (view.tab == AssistTab.TIMETABLE && view.model != AssistModel.LOADING)
-        if (model == null && !withoutModel) return
+        if (view.cloud == null && model == null && !withoutModel) return
         val ready = when (view.tab) {
             AssistTab.ASK -> view.question.isNotBlank()
             AssistTab.TIMETABLE -> view.request.isNotBlank()
@@ -1163,8 +1185,9 @@ class ImportViewModel(
             AssistTab.DECISIONS, AssistTab.REPLY, AssistTab.MOOD -> true
         }
         if (!ready) return
+        val generator = generatorFor(view, model) { runAssist() } ?: return
         val id = sessionId
-        updateAssist { it.copy(running = true, streaming = "", progress = null, failed = false) }
+        updateAssist { it.copy(running = true, streaming = "", progress = null, failed = false, cloudError = null) }
         assistJob = viewModelScope.launch {
             val input = assistInput()
             if (id != sessionId) return@launch
@@ -1172,7 +1195,7 @@ class ImportViewModel(
                 updateAssist { it.copy(running = false, needsCheck = true) }
                 return@launch
             }
-            val assistant = Assistant(model?.let { generatorOf(it) })
+            val assistant = Assistant(generator.model)
             val onPiece: (String) -> Unit = { piece ->
                 if (id == sessionId) updateAssist { it.copy(streaming = it.streaming + piece) }
             }
@@ -1226,6 +1249,12 @@ class ImportViewModel(
                 updateAssist { change(it).copy(running = false, streaming = "", progress = null) }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: CloudException) {
+                if (id == sessionId) {
+                    updateAssist {
+                        it.copy(running = false, streaming = "", progress = null, failed = true, cloudError = e.kind)
+                    }
+                }
             } catch (e: Exception) {
                 // A native error from the model (out of memory, engine closed): say it failed, keep the app alive.
                 if (id == sessionId) {
@@ -1233,6 +1262,45 @@ class ImportViewModel(
                 }
             }
         }
+    }
+
+    /** Which model a run uses: [model] null means run without one (code-only features). */
+    private class Chosen(val model: TextGenerator?)
+
+    /**
+     * The model for one run (ADR 0024). With cloud AI on, it is the cloud
+     * model, and the first run on an open chat first asks the person to agree
+     * ([AssistView.cloudAsk]); [retry] runs again after they agree. Returns
+     * null when the run must not start now (waiting for agreement, or no key).
+     * Without cloud AI it is the on-device [model], or none.
+     */
+    private fun generatorFor(view: AssistView, model: LocalModel?, retry: () -> Unit): Chosen? {
+        val choice = view.cloud ?: return Chosen(model?.let { generatorOf(it) })
+        val generator = cloud.generator(choice, view.values)
+        if (generator == null) {
+            updateAssist { it.copy(failed = true, cloudError = CloudException.Kind.NO_KEY) }
+            return null
+        }
+        if (!view.cloudAllowed) {
+            pendingCloudRun = retry
+            updateAssist { it.copy(cloudAsk = true) }
+            return null
+        }
+        return Chosen(generator)
+    }
+
+    /** The person agreed to send this chat to the cloud model: run what was waiting. */
+    fun allowCloud() {
+        updateAssist { it.copy(cloudAllowed = true, cloudAsk = false) }
+        val run = pendingCloudRun
+        pendingCloudRun = null
+        run?.invoke()
+    }
+
+    /** The person said no: nothing is sent. */
+    fun refuseCloud() {
+        pendingCloudRun = null
+        updateAssist { it.copy(cloudAsk = false) }
     }
 
     /**

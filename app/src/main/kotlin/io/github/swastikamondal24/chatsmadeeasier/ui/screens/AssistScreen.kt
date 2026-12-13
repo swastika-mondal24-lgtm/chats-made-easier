@@ -18,6 +18,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +46,13 @@ import io.github.swastikamondal24.chatsmadeeasier.core.assist.Schedule
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Signal
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Slot
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Why
+import io.github.swastikamondal24.chatsmadeeasier.core.cloud.CloudException
+import io.github.swastikamondal24.chatsmadeeasier.core.cloud.SendMode
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistModel
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistTab
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistView
+import io.github.swastikamondal24.chatsmadeeasier.importing.CloudChoice
 import io.github.swastikamondal24.chatsmadeeasier.ui.CalendarLink
 import io.github.swastikamondal24.chatsmadeeasier.ui.LinkRow
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppCard
@@ -88,6 +92,8 @@ class AssistActions(
     val onMoveTask: (String, Alias) -> Unit = { _, _ -> },
     val onOpenSource: (Long) -> Unit = {},
     val onOpenModel: () -> Unit = {},
+    val onAllowCloud: () -> Unit = {},
+    val onRefuseCloud: () -> Unit = {},
     val onBack: () -> Unit = {}
 )
 
@@ -111,7 +117,10 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
     val canRunWithoutModel = !view.running && !view.needsCheck && view.model != AssistModel.LOADING
 
     Column(Modifier.fillMaxSize()) {
-        TopBar(kicker = stringResource(R.string.assist_kicker), onBack = actions.onBack) { OnDeviceBadge() }
+        TopBar(kicker = stringResource(R.string.assist_kicker), onBack = actions.onBack) {
+            val cloud = view.cloud
+            if (cloud == null) OnDeviceBadge() else CloudBadge(cloud)
+        }
         Column(
             Modifier
                 .weight(1f)
@@ -242,7 +251,15 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
             }
 
             if (view.running) Running(view, shown, actions.onStop)
-            if (view.failed) Muted(stringResource(R.string.assist_failed))
+            if (view.failed) {
+                Muted(
+                    stringResource(
+                        view.cloudError?.let {
+                            cloudErrorText(it)
+                        } ?: R.string.assist_failed
+                    )
+                )
+            }
 
             when (view.tab) {
                 AssistTab.ASK -> view.answer?.let { answer ->
@@ -401,6 +418,51 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
             Muted(stringResource(R.string.assist_note))
         }
     }
+    val cloud = view.cloud
+    if (view.cloudAsk && cloud != null) CloudConsentDialog(cloud, actions.onAllowCloud, actions.onRefuseCloud)
+}
+
+/** Shown instead of "On this phone" while a cloud model answers (ADR 0024). */
+@Composable
+private fun CloudBadge(cloud: CloudChoice) {
+    val text = stringResource(
+        if (cloud.mode == SendMode.MASKED) R.string.cloud_badge_masked else R.string.cloud_badge_unmasked,
+        cloud.provider.label.substringBefore(' ')
+    )
+    Pill(text, LocalAppColors.current.review, Modifier.padding(end = Spacing.s).testTag("cloud_badge"))
+}
+
+/**
+ * Asked before the first cloud request on an open chat: what is sent, to
+ * whom, and that the provider's own data rules apply. Nothing is sent on "No".
+ */
+@Composable
+private fun CloudConsentDialog(cloud: CloudChoice, onAllow: () -> Unit, onRefuse: () -> Unit) {
+    val body = if (cloud.mode == SendMode.MASKED) R.string.cloud_consent_masked else R.string.cloud_consent_unmasked
+    AlertDialog(
+        onDismissRequest = onRefuse,
+        title = { Text(stringResource(R.string.cloud_consent_title, cloud.provider.label)) },
+        text = { Text(stringResource(body, cloud.provider.label)) },
+        confirmButton = {
+            TextButton(onClick = onAllow, modifier = Modifier.testTag("cloud_allow")) {
+                Text(stringResource(R.string.cloud_consent_yes))
+            }
+        },
+        dismissButton = { TextButton(onClick = onRefuse) { Text(stringResource(R.string.cancel)) } }
+    )
+}
+
+/** A sentence for each way a cloud request can fail. */
+private fun cloudErrorText(kind: CloudException.Kind): Int = when (kind) {
+    CloudException.Kind.NO_KEY -> R.string.cloud_error_no_key
+    CloudException.Kind.BAD_KEY -> R.string.cloud_error_bad_key
+    CloudException.Kind.RATE_LIMITED -> R.string.cloud_error_rate
+    CloudException.Kind.BUSY -> R.string.cloud_error_busy
+    CloudException.Kind.REJECTED -> R.string.cloud_error_rejected
+    CloudException.Kind.REFUSED -> R.string.cloud_error_refused
+    CloudException.Kind.LOOKS_PRIVATE -> R.string.cloud_error_private
+    CloudException.Kind.NETWORK -> R.string.cloud_error_network
+    CloudException.Kind.BAD_REPLY -> R.string.cloud_error_bad_reply
 }
 
 /**

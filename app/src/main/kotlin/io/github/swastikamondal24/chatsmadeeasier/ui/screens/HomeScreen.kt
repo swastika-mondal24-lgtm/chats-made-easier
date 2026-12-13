@@ -115,6 +115,7 @@ fun HomeScreen(
                 SecondaryButton(stringResource(R.string.home_model), onModel, Modifier.testTag("open_model"))
             }
             ScreenCaptureSwitch()
+            CloudCard()
             if (hasChats) {
                 SecondaryButton(
                     stringResource(R.string.delete_all),

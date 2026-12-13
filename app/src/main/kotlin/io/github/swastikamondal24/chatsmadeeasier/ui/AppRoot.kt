@@ -222,6 +222,8 @@ fun AppRoot(vm: ImportViewModel) {
                             onMoveTask = vm::moveAssistTask,
                             onOpenSource = vm::openFindResult,
                             onOpenModel = vm::openModel,
+                            onAllowCloud = vm::allowCloud,
+                            onRefuseCloud = vm::refuseCloud,
                             onBack = { vm.back() }
                         )
                     )

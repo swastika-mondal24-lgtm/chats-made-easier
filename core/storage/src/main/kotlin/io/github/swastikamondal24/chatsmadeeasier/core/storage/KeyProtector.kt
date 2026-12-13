@@ -49,6 +49,9 @@ interface KeyProtector {
          * with [ALIAS_PREFIX], so neither store's aliases() can list the other's keys.
          */
         const val SPEED_TEST_ALIAS_PREFIX = "cme.speedtest.kek.v1."
+
+        /** The key that seals cloud API keys (ADR 0024); a namespace of its own, like the speed test's. */
+        const val CLOUD_KEYS_ALIAS_PREFIX = "cme.cloudkeys.kek.v1."
     }
 }
 
