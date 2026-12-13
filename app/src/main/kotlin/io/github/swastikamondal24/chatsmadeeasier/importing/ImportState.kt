@@ -264,7 +264,10 @@ data class ModelView(
     val speedError: String? = null
 )
 
-/** Step 13: the things Assist does. MOOD (step 13b) and SHARE also work without the model. */
+/**
+ * Step 13: the things Assist does. MOOD (step 13b), SHARE, TIMETABLE from the
+ * chat's dates and people questions (step 13d) also work without the model.
+ */
 enum class AssistTab { ASK, DECISIONS, REPLY, TIMETABLE, MOOD, SHARE }
 
 /** Whether the model is ready for Assist. Work sharing needs none of these. */
@@ -293,9 +296,13 @@ data class AssistView(
     val members: List<Alias> = emptyList(),
     val me: Alias? = null,
     val question: String = "",
+    /** The question is about people (step 13d): answered from counted evidence, with or without a model. */
+    val aboutPeople: Boolean = false,
     val intent: String = "",
     val request: String = "",
     val tasks: String = "",
+    /** How many to-dos "Find tasks in chat" just added, for the note under the box; null before it ran. */
+    val foundTasks: Int? = null,
     /** Members the person took out of the work split. */
     val excluded: Set<Alias> = emptySet(),
     val running: Boolean = false,

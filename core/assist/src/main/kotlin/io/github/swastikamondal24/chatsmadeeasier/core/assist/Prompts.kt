@@ -46,6 +46,36 @@ object Prompts {
             "Answer:"
     }
 
+    /**
+     * A question about people, answered from evidence the app already
+     * counted ([People]): per-person counts, then the strongest messages. The
+     * model judges and explains; it does not search.
+     */
+    fun people(ranking: PeopleRanking, evidence: ChatContext, question: String, language: Language): String {
+        val q = question.trim()
+        val topic = ranking.question.topic.takeIf { it.isNotBlank() }?.let { " about \"$it\"" }.orEmpty()
+        val counts = ranking.standings.joinToString("\n") { s ->
+            "- " + s.member.value + " (" + s.messages + " messages" + topic + "): " + People.summary(s)
+        }
+        return "Answer a question about the people in this WhatsApp group chat.\n" +
+            "Question: " + q + "\n\n" +
+            "The app has already read every message" + topic + " and counted signs for each person:\n" +
+            counts + "\n\n" +
+            HOW_TO_READ + "\n\n" +
+            "The strongest examples:\n" + evidence.text + "\n\n" +
+            "Rules:\n" +
+            "- Judge only from the counts and examples above. The counts cover the whole chat; the examples are " +
+            "a sample.\n" +
+            "- Name the best answer first, then up to two others, each with a short reason and the message " +
+            "numbers in brackets, like [3].\n" +
+            "- If the signs are few or close, say the chat does not show a clear answer.\n" +
+            "- Be fair: describe what people wrote, not what they are. No insults.\n" +
+            "- 2 to 5 short sentences of plain text.\n" +
+            "- " + language.instruction + "\n\n" +
+            "Question: " + q + "\n" +
+            "Answer:"
+    }
+
     fun decisions(chunk: ChatContext): String = "Find the decisions in this WhatsApp group chat.\n" +
         "A decision is something the group settled: a plan agreed, a date or time fixed, who will do which " +
         "task, money settled, something cancelled or changed. A suggestion counts only when someone agreed " +
@@ -87,19 +117,38 @@ object Prompts {
             "Replies:"
     }
 
-    fun timetable(context: ChatContext, request: String, language: Language): String =
-        "Make a timetable for this request: " + request.trim() + "\n" +
+    /**
+     * [dates]: the dates the app already worked out in code ([Dates]), as
+     * "[n] = Thu 19 Mar 2026 17:00", so the model copies real dates instead of
+     * doing weekday arithmetic.
+     */
+    fun timetable(
+        context: ChatContext,
+        request: String,
+        language: Language,
+        dates: List<String> = emptyList()
+    ): String {
+        val known = if (dates.isEmpty()) {
+            ""
+        } else {
+            "Dates already worked out from the chat (message number = date):\n" + dates.joinToString("\n") + "\n\n"
+        }
+        return "Make a timetable for this request: " + request.trim() + "\n" +
             "Use the dates, times, deadlines and plans in the WhatsApp chat below. When a row is your own " +
-            "suggestion rather than something the chat says, end its last cell with (suggested).\n" +
+            "suggestion rather than something the chat says, end its what cell with (suggested). If a plan " +
+            "changed, use only the latest version.\n" +
             HOW_TO_READ + "\n\n" +
             "Example output:\n" +
-            "Thu 19 Mar | 4 pm | Meet in the library | everyone\n" +
-            "Fri 20 Mar | before 5 pm | Submit the report | PERSON_2\n" +
-            "Sat 21 Mar | 10 am | Revise chapter 3 | - (suggested)\n\n" +
+            "Thu 19 Mar | 16:00 | Meet in the library | everyone | [4]\n" +
+            "Fri 20 Mar | before 17:00 | Submit the report | PERSON_2 | [7]\n" +
+            "Sat 21 Mar | 10:00 | Revise chapter 3 (suggested) | - | -\n\n" +
             "Chat:\n" + context.text + "\n\n" +
-            "Write one row per line, earliest first, at most 20 rows, as: day or date | time | what | who. " +
-            "Use - for a cell you do not know. Write nothing else. " + language.instruction + "\n" +
+            known +
+            "Write one row per line, earliest first, at most 20 rows, as: day and date | time | what | who | " +
+            "[message number]. Copy dates from the list above when there is one. Use - for a cell you do not " +
+            "know. Write nothing else. " + language.instruction + "\n" +
             "Output:"
+    }
 
     /** A message announcing a work split that the app already computed (the model only words it). */
     fun announce(split: WorkSplit, language: Language): String {

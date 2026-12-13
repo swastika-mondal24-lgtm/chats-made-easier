@@ -2149,3 +2149,154 @@ Edge cases and expected results:
   2.json (the Android SDK is not available where this was built); CI's schema
   check compares it with what Room generates. Mentioned names are only as
   good as the masking engine's name detection.
+
+## 23. Questions about people, timetable dates, smarter work sharing (Phase 2, step 13d)
+
+Decision record: [ADR 0022](docs/adr/0022-people-questions-timetable-work-share.md).
+
+### Purpose
+
+Three things asked for after testing on the S24+:
+
+1. Questions like "who is most responsible", "who is taking the lead on
+   merchandise" and "who is rude" got keyword search and quotes, not
+   judgements.
+2. The timetable should be more useful.
+3. Share work should be more useful.
+
+### Architecture: count in code, explain with the model
+
+```
+question --Names.toTags--> People.question()  (trait, least?, topic, compared members)
+              | null: an ordinary question -> ContextPicker + Prompts.ask (unchanged)
+              v
+       People.rank(all messages in the period)
+         for each message: People.cues() -> (who, Signal) pairs   [Cues.kt patterns]
+         weights[trait] -> score per person, 3 strongest messages each
+              v
+       Prompts.people(counts + ~12 evidence messages)  ->  model judgement citing [n]
+              v
+       Answer(text, sources, read, people = PeopleRanking)  ->  screen: judgement + ranking + evidence
+```
+
+The design principle: a small model is good at "read these 12 messages and
+explain" and bad at "find the pattern in 2,000 messages". So code does the
+counting over every message, which is exact, instant and the same on every
+phone. The model gets only the summary. That is also why people answers work
+with no model: the ranking is the answer.
+
+New files in `core/assist`:
+
+| File | Responsibility |
+|---|---|
+| `Cues.kt` | Regex patterns for what a message does: promise, done, missed, follow-up, plan, assignment, offer, rude, dismissive, thanks, laugh, to-do. English and Hinglish. One place to extend. |
+| `People.kt` | Reads people questions, counts cues per person, weighs them per trait, picks the evidence. |
+| `Dates.kt` | Dates and times in messages, resolved from the day the message was sent. |
+| `Schedule.kt` | Checks timetable rows: real dates, sorting, past and clash marks, rows straight from the chat. |
+
+Changed: `WorkShare.kt` (claims, topic fit, reasons, `move`, `findTasks`),
+`Assistant.kt` (people path, new timetable flow), `Prompts.kt` (`people`, and
+`timetable` with worked-out dates), `Results.kt` (`Answer.people`, new `Slot`
+fields), and `ContextPicker.kt` (`topicMatcher`, and synonyms such as merch,
+merchandise, tshirt and hoodie).
+
+### Kotlin concepts used here
+
+- **`enum class Signal` with a `Map<Trait, Map<Signal, Double>>`**: a lookup
+  table of weights, like a Python `dict` of `dict`s. Changing how a trait is
+  judged means changing one number, not code.
+- **`groupingBy { it.signal }.eachCount()`**: counts by key, like Python's
+  `collections.Counter(e.signal for e in hits)`.
+- **`partition { it.past }`**: splits one list into two by a test, like
+  `[x for x in l if p(x)], [x for x in l if not p(x)]`, in one pass.
+- **`(?<![\p{L}\p{N}])...(?![\p{L}\p{N}])`** in `Cues.words`: a word boundary
+  that also works for Devanagari, where `\b` (ASCII word characters only, as
+  in Python's `re.ASCII`) does not.
+- **`Duration.between(a, b) <= REPLY_WINDOW`**: `java.time` compares durations
+  directly, like `b - a <= timedelta(minutes=60)` in Python.
+- **`data class Slot(..., val date: LocalDate? = null)`**: new fields with
+  defaults keep every old `Slot(...)` call compiling. This is like Python
+  keyword arguments with defaults.
+
+### Data flow details
+
+- **Who gets credit.** Most cues count for the sender. Thanks and laughs count
+  for the person thanked or laughed at: a tag in the message, or else the
+  previous speaker if they wrote within an hour. "Answered" means the message
+  came right after someone else's question and is not a question itself.
+- **Topic.** With a topic, a message counts if it matches the topic or is one
+  of the 2 messages after a match. That is how "ok main kar dunga" in reply to
+  "merch ka order kaun karega?" counts. The person who opens the topic after a
+  6-hour gap gets STARTED.
+- **Least questions.** "Laziest" and "least responsible" rank from the bottom,
+  but only among people with at least 5 messages, because silence is not
+  evidence.
+- **Timetable.** `Dates.plans` -> topic filter -> the model gets the plan
+  messages plus the best matches, and "[n] = date" lines ->
+  `Read.timetable(text, context)` reads an optional `[n]` cell ->
+  `Schedule.finish(rows, messages, today)`.
+- **Work split.** For each task: a claim (a promise message matching at least
+  half the task's subject words) wins. Otherwise the member with the lowest
+  `(given + 1) / (weight * (1 + 0.6 * ln(1 + fit)))` gets it.
+
+### Alternatives considered
+
+These are covered in ADR 0022. In short:
+- whole-chat prompts do not fit the model's window;
+- a summary per member takes minutes on the phone;
+- a toxicity model is another download and weak on Hinglish;
+- calendar permission is not needed when the insert screen works.
+
+### Testing
+
+Unit tests (JVM):
+- `PeopleTest`: question reading in English and Hinglish, topic scoping,
+  responsible, rude, funny and helpful rankings, prompts carrying tags only,
+  citations checked, and the ranking with no model.
+- `DatesTest`: relative words from the send date, Hindi weekdays, absolute
+  dates, half past, morning and evening, and things that are not dates ("10
+  marks", "1-2 hours", "I am"). It also covers timetables without a model
+  (sorted, past, clash) and with one (topic filter, worked-out dates in the
+  prompt).
+- `WorkShareTest`: finding tasks, claimed tasks, topic fit, moving a task.
+- `AssistFlowTest`: a people question, a timetable and found tasks with no
+  model installed.
+
+On the S24+, open a real group chat, then Assist:
+
+| Try | Expected |
+|---|---|
+| Ask "who is most responsible" | A short judgement (with a model), then a ranking. Each person has counts such as "Reported work done 5" and up to 3 messages that open in the chat. |
+| Ask "who is taking the lead on merchandise" | Only merch talk counts. The organiser, who gives jobs, proposes and follows up, comes first. |
+| Ask "who is rude" in a calm chat | "No clear signs", or low counts, with the note about what cues miss. |
+| Ask "kaun sabse funny hai" | Ranked by laughs received. |
+| Ask "who is coming tomorrow" | An ordinary answer, not a ranking. |
+| Timetable, "exam timetable" | Real dates, earliest first. Past rows sit under "Already past", and clashes are marked. "Add to calendar" opens the calendar app filled in. |
+| Timetable with no model installed | Rows straight from the chat's dates. |
+| Share work, then **Find tasks in chat** | To-dos are added to the box. |
+| Share out the tasks | Each task shows why it went there. Tap a task to move it. |
+
+Edge cases:
+- If nobody wrote anything in the period, the screen shows the "no clear
+  signs" card.
+- A question naming two members ("Ravi or Meena, who is more responsible")
+  ranks only those two.
+- Very long chats are fine: the counting is linear and runs on the worker
+  thread.
+
+### Flags
+
+- **Accuracy:** cues are word patterns. They miss sarcasm and inside jokes,
+  and they can count "done" (meaning "agreed") as work done. The evidence on
+  screen is the guard. Extend `Cues.kt` when real chats show misses.
+- **Fairness:** "rude" and "lazy" judge people. The prompt forbids insults,
+  the note under each answer says what is missed, and nothing is saved
+  (T36).
+- **Privacy:** Add to calendar sends one row's text to the calendar app, only
+  on a tap and through its review screen (T37).
+- **Performance:** `People.rank` reads every message once, plus at most 3
+  earlier messages each. On a 20,000-message chat that takes milliseconds on
+  the worker thread. `WorkShare` topic fit is tasks x 400 messages x words,
+  which is also fine.
+- **Technical debt:** "kal" is always read as tomorrow, and a time from 1 to 7
+  with no am or pm as evening. Both are documented guesses.

@@ -154,6 +154,42 @@ class AssistFlowTest {
         assertNull("Assist results are private to the chat", vm.state.value.assist)
     }
 
+    @Test fun `people questions, a timetable and found tasks work without a model`() = runTest(dispatcher) {
+        val vm = openChat(FakeModels(null))
+        vm.setAssistQuestion("who is most responsible")
+        assertTrue(vm.state.value.assist!!.aboutPeople)
+        vm.runAssist()
+        advanceUntilIdle()
+        val ranking = vm.state.value.assist!!.answer!!.people!!
+        assertEquals("only Asha Rao promised anything (the graphs)", 1, ranking.standings.size)
+
+        vm.setAssistTab(AssistTab.TIMETABLE)
+        vm.setAssistRequest("deadlines")
+        vm.runAssist()
+        advanceUntilIdle()
+        val table = vm.state.value.assist!!.timetable!!
+        assertTrue(table.fromChat)
+        assertEquals(java.time.LocalTime.of(17, 0), table.slots.first().start)
+
+        vm.setAssistTab(AssistTab.SHARE)
+        vm.setAssistTasks("graphs\ntables")
+        vm.findAssistTasks()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.assist!!.tasks.startsWith("graphs\ntables\nreport kab submit karna hai"))
+        vm.setAssistTasks("graphs\ntables")
+        vm.shareWork()
+        advanceUntilIdle()
+        val split = vm.state.value.assist!!.split!!
+        val asha = split.assignments.first { "graphs" in it.tasks }
+        assertEquals(
+            io.github.swastikamondal24.chatsmadeeasier.core.assist.Why.CLAIMED,
+            asha.reasons[asha.tasks.indexOf("graphs")].why
+        )
+        val other = split.assignments.first { it.member != asha.member }.member
+        vm.moveAssistTask("graphs", other)
+        assertTrue("graphs" in vm.state.value.assist!!.split!!.assignments.first { it.member == other }.tasks)
+    }
+
     @Test fun `replies are written as me and decisions map to messages`() = runTest(dispatcher) {
         val model =
             FakeModel { p -> if (p.contains("decision")) "[2] | Report due Friday 5 pm" else "1. haan\n2. ok\n3. done" }

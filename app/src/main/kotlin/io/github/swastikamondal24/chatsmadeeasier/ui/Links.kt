@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.PersistableBundle
+import android.provider.CalendarContract
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,9 @@ import androidx.core.net.toUri
 import io.github.swastikamondal24.chatsmadeeasier.R
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.QuietButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * Step 13c (ADR 0021): links put back over URL tags, with Copy and Open.
@@ -52,6 +56,33 @@ object Links {
         val uri = webUri(link) ?: return false
         return try {
             context.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+}
+
+/**
+ * Step 13d: "Add to calendar" for a timetable row. Opens the phone's calendar
+ * app with the event filled in; the person checks it and saves it there. No
+ * calendar permission: this app never reads or writes the calendar itself,
+ * and nothing is added until the person taps Save in their calendar app.
+ */
+object CalendarLink {
+    private val LENGTH: Duration = Duration.ofHours(1)
+
+    /** False when no calendar app can take the event. */
+    fun add(context: Context, title: String, start: LocalDateTime, allDay: Boolean): Boolean {
+        val begin = start.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val intent = Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, title)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, begin + LENGTH.toMillis())
+            .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay)
+        return try {
+            context.startActivity(intent)
             true
         } catch (_: ActivityNotFoundException) {
             false
