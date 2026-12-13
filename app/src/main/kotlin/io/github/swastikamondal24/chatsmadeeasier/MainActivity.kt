@@ -28,9 +28,10 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
  * or from WhatsApp's share sheet with a chat export attached).
  *
  * Its jobs, all thin:
- * - FLAG_SECURE: no screenshots, no screen recording, and a blank thumbnail in
- *   Recents, because every screen may show chat text. The person can lift it
- *   with "Allow screenshots and screen recording" on the home screen ([ScreenCapture]).
+ * - Screen capture: FLAG_SECURE is set before the first frame, then the saved
+ *   choice from "Allow screenshots and screen recording" ([ScreenCapture]) is
+ *   applied. Capture is allowed by default; turning the switch off blocks
+ *   screenshots, recording and the Recents thumbnail.
  * - Turn incoming share intents into a [ShareRequest] and pass the checked
  *   result to the view model. launchMode="singleTop" in the manifest makes a
  *   second share arrive in [onNewIntent] instead of stacking a new window.

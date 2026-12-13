@@ -2307,7 +2307,7 @@ Decision record: [ADR 0023](docs/adr/0023-screen-capture-setting-and-subtasks.md
 
 **Screen capture.** `ui/ScreenCapture.kt` stores one boolean in
 `SharedPreferences` and adds or clears `FLAG_SECURE` on the window.
-`MainActivity.onCreate` applies the saved choice before anything is drawn. The
+`MainActivity.onCreate` sets `FLAG_SECURE`, then applies the saved choice before anything is drawn. Capture is allowed by default (`ScreenCapture.DEFAULT = true`, Swastika's request). The
 home screen's switch (`ScreenCaptureSwitch`) asks for confirmation before
 turning protection off. `findActivity()` unwraps a Compose `LocalContext` to
 its Activity. It is `tailrec`: the compiler turns the recursion into a loop,
@@ -2326,8 +2326,10 @@ Python analogy: `fixed` is a `dict` of pre-placed items, and the rest go
 through a priority queue keyed by the criterion.
 
 **Testing (S24+).**
-- Home: turn on "Allow screenshots and screen recording" and confirm. Screen
-  recording now shows the app. Turn it off and recording is blank again.
+- Fresh install: screen recording shows the app at once (on by default).
+- Home: turn off "Allow screenshots and screen recording". Recording is blank
+  and Recents shows a blank card. Restart the app: still blank. Turn it on and
+  confirm: recording works again.
 - Assist, then Share work: type "organise the farewell party", pick "Evenly"
   and run "Break into subtasks and assign". Expect 3 to 8 subtasks in the
   list, shared one each in turn and marked "Shared evenly".
@@ -2335,6 +2337,8 @@ through a priority queue keyed by the criterion.
   Ravi, marked "Given by your rule".
 
 **Flags.**
-- **Security:** capture is off by default and the screen says so (T38).
+- **Security:** capture is ON by default (your choice), so anyone recording or
+  screen-sharing sees original messages and names. Turn it off before using
+  real chats around others (T38).
 - **Accuracy:** a 2B model can produce vague subtasks. The list is editable,
   and the rule is applied only within valid members.

@@ -15,8 +15,12 @@ Swastika asked for two things:
 
 ### Screen capture
 
-- FLAG_SECURE (ADR 0008 and T-series) stays on by default.
-- A home-screen switch, **Allow screenshots and screen recording**, lifts it.
+- Swastika asked for screenshots and screen recording to be **on by default**
+  (she records the app). So FLAG_SECURE (ADR 0008) is lifted unless the
+  person turns the switch off. `MainActivity` still sets it before the first
+  frame and then applies the saved choice, so the window starts secure.
+- A home-screen switch, **Allow screenshots and screen recording**, turns it
+  off (protection back on at once) and on again.
   Turning it on needs a confirmation that says everything on screen,
   including names and original messages, can then be captured.
 - The choice is one boolean in private preferences and contains no chat data.
@@ -50,6 +54,7 @@ balance stay in code (ADR 0019).
 
 ## Consequences
 
-- Screen capture is the person's choice. While it is on, the T1 (screen
-  capture) defence is off; THREAT_MODEL T38 records this.
+- Screen capture is on by default, so by default the screen-capture defence
+  (T6, T27) is off until the person turns the switch off. This is a deliberate
+  trade of privacy for demo convenience; THREAT_MODEL T38 records this.
 - Subtasks need the model. Typed task lists still work without one.

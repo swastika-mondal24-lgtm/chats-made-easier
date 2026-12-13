@@ -91,7 +91,7 @@ domain. A restored phone therefore starts with no chats, by design.
 
 ## Screen and clipboard
 
-- `FLAG_SECURE` on every screen (set before the first frame) hides the app
+- `FLAG_SECURE` (when "Allow screenshots and screen recording" is off; it is on by default, ADR 0023) on every screen (set before the first frame) hides the app
   from screenshots, screen recording and the recent-apps preview. Step 9a has
   no switch to turn it off; one may come with a clear warning later.
 - Chat text is not selectable, so it cannot be copied. Links in messages are
