@@ -7,6 +7,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.core.content.edit
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,6 +65,16 @@ class MainActivityTest {
             }
         } finally {
             context.getSharedPreferences("screen", Context.MODE_PRIVATE).edit { clear() }
+        }
+    }
+
+    @Test fun settingsHoldsTheSwitchesThatLeftHome() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitUntilExactlyOneExists(hasTestTag("home_hero"), 10_000)
+            compose.onNodeWithTag("screen_capture").assertDoesNotExist()
+            compose.onNodeWithTag("open_settings").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("screen_capture_switch"), 10_000)
+            compose.onNodeWithTag("cloud_switch").assertExists()
         }
     }
 

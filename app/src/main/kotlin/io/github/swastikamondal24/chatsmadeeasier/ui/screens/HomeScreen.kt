@@ -1,42 +1,49 @@
 package io.github.swastikamondal24.chatsmadeeasier.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import io.github.swastikamondal24.chatsmadeeasier.R
+import io.github.swastikamondal24.chatsmadeeasier.cloud.AppCloudAccess
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.importing.SavedChatSummary
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShelfProblem
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShelfView
 import io.github.swastikamondal24.chatsmadeeasier.ui.Labels
-import io.github.swastikamondal24.chatsmadeeasier.ui.ScreenCapture
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppCard
+import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppLogo
+import io.github.swastikamondal24.chatsmadeeasier.ui.components.AppWordmark
+import io.github.swastikamondal24.chatsmadeeasier.ui.components.FeatureTile
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.Muted
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.OnDeviceBadge
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.Pill
@@ -45,8 +52,8 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.components.QuietButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.ScreenTitle
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SecondaryButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SectionLabel
+import io.github.swastikamondal24.chatsmadeeasier.ui.components.TileRow
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.TopBar
-import io.github.swastikamondal24.chatsmadeeasier.ui.findActivity
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.LocalAppColors
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
 import java.time.ZoneId
@@ -54,8 +61,17 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
- * Start screen: saved chats (step 9b) first, then the main action (open an
- * export) and a short export guide. With no saved chats it is the 9a welcome.
+ * Start screen (redesigned in step 14b).
+ *
+ * Top to bottom: the hero (logo, the app name in the display serif and the
+ * tagline), the main action (open an export), saved chats as one
+ * collapsible section (closed by default, so a long list does not push
+ * everything else down), then the short export guide until the first chat is
+ * saved, with four feature tiles in between. Everything that is a setting (models, cloud AI, screen capture,
+ * deleting everything) moved to [SettingsScreen], behind the top-bar button.
+ *
+ * The badge says where AI runs: "On device", or "Cloud: Gemini" when cloud
+ * AI is on. It is read from the saved setting each time Home is drawn.
  */
 @Composable
 fun HomeScreen(
@@ -65,13 +81,17 @@ fun HomeScreen(
     onOpenChat: (ChatId) -> Unit = {},
     onRetry: () -> Unit = {},
     onDeleteAll: () -> Unit = {},
-    /** Step 12: the on-device model screen; null hides the button (builds without a model). */
-    onModel: (() -> Unit)? = null
+    onSettings: () -> Unit = {}
 ) {
     var confirmDeleteAll by remember { mutableStateOf(false) }
-    val hasChats = shelf is ShelfView.Ready
+    var showSaved by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val cloud = remember { AppCloudAccess(context) }.current()
     Column(modifier.fillMaxSize()) {
-        TopBar(kicker = stringResource(R.string.app_name), onBack = null) { OnDeviceBadge() }
+        TopBar(kicker = null, onBack = null) {
+            if (cloud == null) OnDeviceBadge() else CloudPill(cloud.provider.label.substringBefore(' '))
+            QuietButton(stringResource(R.string.settings), onSettings, Modifier.testTag("open_settings"))
+        }
         Column(
             Modifier
                 .weight(1f)
@@ -79,51 +99,33 @@ fun HomeScreen(
                 .padding(horizontal = Spacing.screen),
             verticalArrangement = Arrangement.spacedBy(Spacing.l)
         ) {
-            Spacer(Modifier.height(Spacing.s))
-            if (hasChats) {
-                ScreenTitle(stringResource(R.string.saved_title))
-                for (chat in shelf.chats) SavedChatRow(chat) { onOpenChat(chat.chatId) }
-                PrimaryButton(stringResource(R.string.open_export), onOpenExport, Modifier.testTag("open_export"))
-            } else {
-                SectionLabel(stringResource(R.string.home_kicker))
-                Text(
-                    stringResource(R.string.home_title),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Muted(stringResource(R.string.home_body))
-                when (shelf) {
-                    is ShelfView.Problem -> ShelfProblemCard(shelf.problem, onRetry) { confirmDeleteAll = true }
-                    ShelfView.Loading -> Muted(stringResource(R.string.saved_loading))
-                    ShelfView.Empty -> Muted(stringResource(R.string.saved_empty))
-                    else -> Unit
+            Hero()
+            PrimaryButton(stringResource(R.string.open_export), onOpenExport, Modifier.testTag("open_export"))
+
+            when (shelf) {
+                is ShelfView.Ready -> SavedChats(shelf.chats, showSaved, { showSaved = !showSaved }, onOpenChat)
+                is ShelfView.Problem -> ShelfProblemCard(shelf.problem, onRetry) { confirmDeleteAll = true }
+                ShelfView.Loading -> Muted(stringResource(R.string.saved_loading))
+                ShelfView.Empty -> Muted(stringResource(R.string.saved_empty))
+                ShelfView.Off -> Unit
+            }
+
+            SectionLabel(stringResource(R.string.home_features))
+            Features()
+
+            if (shelf !is ShelfView.Ready) {
+                AppCard {
+                    ScreenTitleSmall(stringResource(R.string.home_how_title))
+                    Step(1, stringResource(R.string.home_how_1))
+                    Step(2, stringResource(R.string.home_how_2))
+                    Step(3, stringResource(R.string.home_how_3))
                 }
                 AppCard(accent = LocalAppColors.current.checked) {
                     Text(stringResource(R.string.home_privacy_title), style = MaterialTheme.typography.titleMedium)
                     Muted(stringResource(R.string.home_privacy_body))
                 }
-                PrimaryButton(stringResource(R.string.open_export), onOpenExport, Modifier.testTag("open_export"))
-            }
-            AppCard {
-                ScreenTitleSmall(stringResource(R.string.home_how_title))
-                Step(1, stringResource(R.string.home_how_1))
-                Step(2, stringResource(R.string.home_how_2))
-                Step(3, stringResource(R.string.home_how_3))
             }
             Muted(stringResource(R.string.home_formats))
-            if (onModel != null) {
-                SecondaryButton(stringResource(R.string.home_model), onModel, Modifier.testTag("open_model"))
-            }
-            ScreenCaptureSwitch()
-            CloudCard()
-            if (hasChats) {
-                SecondaryButton(
-                    stringResource(R.string.delete_all),
-                    { confirmDeleteAll = true },
-                    Modifier.testTag("delete_all"),
-                    destructive = true
-                )
-            }
             Spacer(Modifier.height(Spacing.section))
         }
     }
@@ -139,49 +141,128 @@ fun HomeScreen(
 }
 
 /**
- * Step 13e: "Allow screenshots and screen recording". Off by default; turning
- * it on asks once more, because every screen can then be captured.
+ * The top of Home: the logo, the app name in the display serif and the
+ * tagline, over a soft mint glow (a vertical gradient that fades to the
+ * background, so it adds depth without a picture).
  */
 @Composable
-private fun ScreenCaptureSwitch() {
-    val context = LocalContext.current
-    var allowed by remember { mutableStateOf(ScreenCapture.allowed(context)) }
-    var confirm by remember { mutableStateOf(false) }
-    AppCard(Modifier.testTag("screen_capture")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.capture_title), style = MaterialTheme.typography.titleMedium)
-                Muted(stringResource(if (allowed) R.string.capture_on else R.string.capture_off))
-            }
-            Switch(
-                checked = allowed,
-                onCheckedChange = { on ->
-                    if (on) {
-                        confirm = true
-                    } else {
-                        context.findActivity()?.let { ScreenCapture.set(it, false) }
-                        allowed = false
-                    }
-                },
-                modifier = Modifier.testTag("screen_capture_switch")
+private fun Hero() {
+    val mint = MaterialTheme.colorScheme.primary
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(listOf(mint.copy(alpha = 0.10f), Color.Transparent)),
+                MaterialTheme.shapes.extraLarge
+            )
+            .padding(Spacing.l)
+            .testTag("home_hero"),
+        verticalArrangement = Arrangement.spacedBy(Spacing.m)
+    ) {
+        AppLogo(size = 60.dp)
+        AppWordmark(stringResource(R.string.app_name), stringResource(R.string.app_name_accent))
+        Text(
+            stringResource(R.string.home_tagline),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Muted(stringResource(R.string.home_body))
+    }
+}
+
+/** What the app can do, as a 2 x 2 grid of small tiles. */
+@Composable
+private fun Features() {
+    val colors = LocalAppColors.current
+    val mint = MaterialTheme.colorScheme.primary
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        TileRow {
+            FeatureTile(
+                "\uD83D\uDCAC",
+                stringResource(R.string.feature_ask),
+                stringResource(R.string.feature_ask_body),
+                mint,
+                Modifier.weight(1f).fillMaxHeight()
+            )
+            FeatureTile(
+                "\uD83D\uDCC5",
+                stringResource(R.string.feature_plan),
+                stringResource(R.string.feature_plan_body),
+                colors.info,
+                Modifier.weight(1f).fillMaxHeight()
+            )
+        }
+        TileRow {
+            FeatureTile(
+                "\uD83E\uDD1D",
+                stringResource(R.string.feature_share),
+                stringResource(R.string.feature_share_body),
+                colors.review,
+                Modifier.weight(1f).fillMaxHeight()
+            )
+            FeatureTile(
+                "\uD83D\uDD12",
+                stringResource(R.string.feature_private),
+                stringResource(R.string.feature_private_body),
+                colors.checked,
+                Modifier.weight(1f).fillMaxHeight()
             )
         }
     }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(stringResource(R.string.capture_confirm_title)) },
-            text = { Text(stringResource(R.string.capture_confirm_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    context.findActivity()?.let { ScreenCapture.set(it, true) }
-                    allowed = true
-                    confirm = false
-                }) { Text(stringResource(R.string.capture_confirm_yes)) }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel)) } }
-        )
+}
+
+/** Saved chats as one section that opens and closes, with the count in its header. */
+@Composable
+private fun SavedChats(
+    chats: List<SavedChatSummary>,
+    open: Boolean,
+    onToggle: () -> Unit,
+    onOpenChat: (ChatId) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        AppCard(
+            Modifier
+                .clickable(role = Role.Button, onClick = onToggle)
+                .testTag("saved_toggle")
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.saved_header, chats.size.toString()),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    val waiting = chats.count { it.needsCheck }
+                    Muted(
+                        if (waiting > 0) {
+                            stringResource(R.string.saved_header_check, waiting.toString())
+                        } else {
+                            stringResource(if (open) R.string.saved_header_hide else R.string.saved_header_show)
+                        }
+                    )
+                }
+                Text(
+                    if (open) "\u25B4" else "\u25BE",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        AnimatedVisibility(open) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                for (chat in chats) SavedChatRow(chat) { onOpenChat(chat.chatId) }
+            }
+        }
     }
+}
+
+/** "Cloud: Gemini" on Home, matching the Assist badge. */
+@Composable
+private fun CloudPill(name: String) {
+    Pill(
+        stringResource(R.string.cloud_badge_home, name),
+        LocalAppColors.current.review,
+        Modifier.padding(end = Spacing.s).testTag("home_cloud_badge")
+    )
 }
 
 @Composable
@@ -225,35 +306,6 @@ private fun ShelfProblemCard(problem: ShelfProblem, onRetry: () -> Unit, onReset
             SecondaryButton(stringResource(R.string.shelf_reset_button), onReset, destructive = true)
         }
     }
-}
-
-/** Deleting everything is irreversible, so the person types a word instead of tapping twice. */
-@Composable
-private fun DeleteAllDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    var typed by remember { mutableStateOf("") }
-    val word = stringResource(R.string.delete_all_word)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.delete_all_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                Text(stringResource(R.string.delete_all_body))
-                OutlinedTextField(
-                    value = typed,
-                    onValueChange = { typed = it.take(20) },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.delete_all_field)) },
-                    modifier = Modifier.testTag("delete_all_field")
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = typed.trim() == word) {
-                Text(stringResource(R.string.saved_delete_confirm), color = LocalAppColors.current.blocked)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
-    )
 }
 
 @Composable

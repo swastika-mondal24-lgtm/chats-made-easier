@@ -115,6 +115,25 @@ class ModelFlowTest {
         assertTrue(vm.state.value.model.speedFailed)
     }
 
+    @Test fun `settings shows the installed model, opens the model screen and goes back step by step`() =
+        runTest(dispatcher) {
+            val models = FakeModels().apply { spec = KnownModels.GEMMA_4_E2B }
+            val vm = ImportViewModel(work = dispatcher, models = models)
+            vm.openSettings()
+            advanceUntilIdle()
+            assertEquals(Screen.Settings, vm.state.value.screen)
+            assertEquals(KnownModels.GEMMA_4_E2B, vm.state.value.model.installed)
+            assertFalse(vm.state.value.model.loading)
+
+            vm.openModel()
+            advanceUntilIdle()
+            assertEquals(Screen.Model, vm.state.value.screen)
+            assertTrue(vm.back())
+            assertEquals("back from the model screen returns to Settings", Screen.Settings, vm.state.value.screen)
+            assertTrue(vm.back())
+            assertEquals(Screen.Home, vm.state.value.screen)
+        }
+
     @Test fun `builds without a model hide it`() {
         assertFalse(ImportViewModel(models = ModelManager.NONE).hasModelSupport)
     }

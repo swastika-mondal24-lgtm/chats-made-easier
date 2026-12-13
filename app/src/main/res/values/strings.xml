@@ -22,11 +22,20 @@
     <string name="back_home">Back to start</string>
 
     <!-- Home -->
-    <string name="home_kicker">Private by design</string>
-    <string name="home_title">Make sense of your chats.</string>
-    <string name="home_body">Import a WhatsApp conversation. Check what is private before anything else happens.</string>
+    <string name="app_name_accent">Easier</string>
+    <string name="home_tagline">Your group chats, untangled.</string>
+    <string name="home_body">Ask who said what, pull out decisions and dates, draft replies and split up the work. Names and numbers are checked and masked on your phone first.</string>
+    <string name="home_features">What it can do</string>
+    <string name="feature_ask">Ask anything</string>
+    <string name="feature_ask_body">Who is leading? What did we decide? In English or Hindi.</string>
+    <string name="feature_plan">Plans and dates</string>
+    <string name="feature_plan_body">Timelines, decisions and a timetable from the chat.</string>
+    <string name="feature_share">Share the work</string>
+    <string name="feature_share_body">Type a task and it is split fairly across the group.</string>
+    <string name="feature_private">Private first</string>
+    <string name="feature_private_body">Runs on your phone. Cloud AI only if you turn it on.</string>
     <string name="home_privacy_title">Stays on this phone</string>
-    <string name="home_privacy_body">Everything runs on this phone unless you turn on cloud AI below. Your chat is read here, in memory. Only if you choose to save it, the checked, masked chat is stored encrypted on this phone.</string>
+    <string name="home_privacy_body">Everything runs on this phone unless you turn on cloud AI in Settings. Your chat is read here, in memory. Only if you choose to save it, the checked, masked chat is stored encrypted on this phone.</string>
     <string name="home_how_title">How to export a chat</string>
     <string name="home_how_1">Open the chat in WhatsApp and tap the menu (⋮).</string>
     <string name="home_how_2">Choose More, then Export chat. “Without media” is faster.</string>
@@ -298,7 +307,6 @@
     <string name="close_title">Close this chat?</string>
     <string name="close_body">It will be cleared from memory. Nothing was saved, so you would need to share it again.</string>
     <!-- Saved chats (step 9b) -->
-    <string name="saved_title">Saved chats</string>
     <string name="saved_empty">No saved chats yet. Open an export and choose to save it.</string>
     <string name="saved_loading">Opening saved chats…</string>
     <string name="saved_row_detail">%1$s · %2$s</string>
@@ -669,4 +677,20 @@
     <string name="cloud_error_private">Nothing was sent: the text still looked private (for example a phone number in your question). Remove it and try again.</string>
     <string name="cloud_error_network">No connection to the provider. Check the internet and try again.</string>
     <string name="cloud_error_bad_reply">The reply could not be read. Try again.</string>
+    <!-- Step 14b: settings and the new home screen -->
+    <string name="settings">Settings</string>
+    <string name="settings_ai">AI</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_data">Data</string>
+    <string name="settings_about">About</string>
+    <string name="settings_model_checking">Checking…</string>
+    <string name="settings_model_ready">Ready: %1$s</string>
+    <string name="settings_model_none">Not added yet. Tap to add a model file.</string>
+    <string name="settings_delete_all_body">Deletes every saved chat and its encryption key from this phone. This cannot be undone.</string>
+    <string name="settings_about_cloud">If you turn on cloud AI, only the messages a task needs are sent, straight to the provider you chose, after you agree for each open chat.</string>
+    <string name="saved_header">Saved chats: %1$s</string>
+    <string name="saved_header_show">Tap to show</string>
+    <string name="saved_header_hide">Tap to hide</string>
+    <string name="saved_header_check">Needing a check: %1$s</string>
+    <string name="cloud_badge_home">Cloud: %1$s</string>
 </resources>
