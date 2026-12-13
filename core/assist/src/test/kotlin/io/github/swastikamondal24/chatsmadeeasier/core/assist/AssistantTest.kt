@@ -10,9 +10,11 @@ import org.junit.Test
 class AssistantTest {
     private class FakeModel(private val reply: (String) -> String) : TextGenerator {
         val prompts = ArrayList<String>()
+        val samplings = ArrayList<Sampling>()
 
-        override suspend fun generate(prompt: String, onPiece: (String) -> Unit): String {
+        override suspend fun generate(prompt: String, sampling: Sampling, onPiece: (String) -> Unit): String {
             prompts += prompt
+            samplings += sampling
             return reply(prompt).also(onPiece)
         }
     }
@@ -24,7 +26,7 @@ class AssistantTest {
         val prompt = model.prompts.single()
         assertFalse(prompt.contains("Meena") || prompt.contains("Ravi"))
         assertTrue(prompt.contains("Question: Who makes graphs, PERSON_3 or PERSON_2?"))
-        assertTrue(prompt.contains("Answer in English."))
+        assertTrue(prompt.contains("Write in English."))
         assertEquals(listOf(5, 6), answer.sources.map { it.first })
         assertFalse(answer.text.contains("[99]"))
     }
@@ -33,7 +35,7 @@ class AssistantTest {
     fun hinglishQuestionGetsAHinglishAnswer() = runBlocking {
         val model = FakeModel { "Friday 5 pm [1]" }
         Assistant(model).ask(Chats.PROJECT, "report kab submit karna hai", Chats.NAMES)
-        assertTrue(model.prompts.single().contains("Answer in Hinglish"))
+        assertTrue(model.prompts.single().contains("Write in Hinglish"))
     }
 
     @Test
@@ -61,7 +63,7 @@ class AssistantTest {
         assertEquals(3, replies.size)
         val prompt = model.prompts.single()
         assertTrue(prompt.contains("PERSON_1 (the person using this app)"))
-        assertTrue(prompt.contains("Answer in Hinglish"))
+        assertTrue(prompt.contains("Write in Hinglish"))
     }
 
     @Test
@@ -80,5 +82,74 @@ class AssistantTest {
         Assistant(model).announce(split, Chats.PROJECT)
         val prompt = model.prompts.single()
         assertTrue(prompt.contains("PERSON_1: ") && prompt.contains("slides"))
+    }
+
+    @Test
+    fun eachTaskSamplesAsItNeeds() = runBlocking {
+        val model = FakeModel { "[2] | Report due Friday" }
+        val assistant = Assistant(model)
+        assistant.ask(Chats.PROJECT, "report kab hai", Chats.NAMES)
+        assistant.decisions(Chats.PROJECT)
+        assistant.replies(Chats.PROJECT, "", null, Chats.NAMES)
+        // Facts: low temperature; line lists: lowest; drafts: some variety.
+        assertEquals(listOf(Sampling.EXACT, Sampling.LIST, Sampling.DRAFT), model.samplings)
+    }
+
+    @Test
+    fun answersAreTidied() = runBlocking {
+        val model = FakeModel { "**Answer:** Friday 5 pm [2].\nFriday 5 pm [2].\n\n\n## Note\nAsk sir [2]." }
+        val answer = Assistant(model).ask(Chats.PROJECT, "report kab submit karna hai", Chats.NAMES)
+        assertEquals("Friday 5 pm [2].\n\nNote\nAsk sir [2].", answer.text)
+    }
+
+    @Test
+    fun theQuestionComesFirstAndLast() = runBlocking {
+        val model = FakeModel { "ok" }
+        Assistant(model).ask(Chats.PROJECT, "who makes the graphs?", Chats.NAMES)
+        val prompt = model.prompts.single()
+        // Small models weigh the end of the prompt most: the question is repeated right before "Answer:".
+        assertTrue(prompt.trimEnd().endsWith("Question: who makes the graphs?\nAnswer:"))
+        assertTrue(prompt.indexOf("Question:") < prompt.indexOf("Chat:"))
+    }
+
+    @Test
+    fun moodWithoutAModelUsesWordsAndEmojiOnly() = runBlocking {
+        val report = Assistant(null).mood(Chats.MOODY)
+        assertEquals(0, report.checkedByModel)
+        assertEquals(Chats.MOODY.size, report.labelled)
+        assertTrue((report.counts[Feeling.GRATEFUL] ?: 0) >= 1)
+        assertTrue((report.counts[Feeling.WORRIED] ?: 0) >= 1)
+    }
+
+    @Test
+    fun moodModelLabelsWinAndOnlyTagsReachTheModel() = runBlocking {
+        // The model calls message 1 of each batch angry; everything else is left to the word list.
+        val model = FakeModel { "[1] | angry | 3\n[2] | not-a-feeling | 2\n[99] | happy | 1" }
+        val progress = ArrayList<Pair<Int, Int>>()
+        val report = Assistant(model).mood(Chats.MOODY) { d, t -> progress += d to t }
+        assertEquals(1, model.prompts.size)
+        assertEquals(Sampling.LIST, model.samplings.single())
+        assertFalse(model.prompts.single().contains("Asha") || model.prompts.single().contains("Ravi"))
+        assertEquals(1, report.checkedByModel)
+        assertEquals(1 to 1, progress.last())
+        val first = Mood.worthChecking(Mood.byWords(Chats.MOODY)).minBy { it.message.sequence }.message
+        val labelled = report.darkest.first { it.message.sequence == first.sequence }
+        assertEquals(Feeling.ANGRY, labelled.feeling)
+        assertTrue(labelled.byModel)
+    }
+
+    @Test
+    fun moodReadsAtMostTheNewestBatches() = runBlocking {
+        val model = FakeModel { "" }
+        val messages = (1L..200L).map { Chats.msg(it, Chats.P1, "thanks yaar, this message number $it helped a lot") }
+        Assistant(model).mood(messages, maxBatches = 2)
+        assertEquals(2, model.prompts.size)
+        // The newest 60 messages, oldest first within them: message 141 opens the first batch.
+        assertTrue(model.prompts.first().contains("[1] PERSON_1: thanks yaar, this message number 141 helped"))
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun featuresOtherThanMoodNeedTheModel() {
+        runBlocking { Assistant(null).ask(Chats.PROJECT, "kab", Chats.NAMES) }
     }
 }

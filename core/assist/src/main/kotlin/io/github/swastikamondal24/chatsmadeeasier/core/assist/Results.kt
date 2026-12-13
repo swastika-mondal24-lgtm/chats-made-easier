@@ -33,9 +33,76 @@ class Timetable(val slots: List<Slot>, val raw: String)
  */
 object Read {
     private val CITATION = Regex("\\[(\\d{1,4})]")
+    private val THINKING = Regex("(?s)<think>.*?(?:</think>|$)")
+    private val HEADING = Regex("^\\s*#{1,6}\\s+")
+    private val LEAD = Regex(
+        "^\\s*(?:answer|replies|reply|jawab|javab|uttar|\\u0909\\u0924\\u094d\\u0924\\u0930)\\s*[:\\-]\\s*",
+        RegexOption.IGNORE_CASE
+    )
+    private val MOOD = Regex(
+        "^\\s*(?:[-*\\u2022]\\s*)?\\[?(\\d{1,4})]?\\s*[|:.)\\-]\\s*([A-Za-z]+)\\s*(?:[|:,(\\-]\\s*([1-3]))?"
+    )
+    private val NUMBER = Regex("\\d+")
     private val DECISION = Regex("^\\s*(?:[-*\\u2022]\\s*)?\\[?(\\d{1,4})]?\\s*[|:.)\\-]\\s*(.+)$")
     private val NUMBERED = Regex("^\\s*(?:\\d{1,2}[.)]|[-*\\u2022])\\s+(.+)$")
     private const val SUGGESTED = "(suggested)"
+
+    /**
+     * Tidies a free-text reply for the screen, without changing its meaning:
+     * drops a thinking block some models write first, markdown the screen
+     * would show as symbols (** and # headings), a leading "Answer:", and
+     * lines repeated word for word (a model going round in circles).
+     */
+    fun clean(text: String): String {
+        val lines = ArrayList<String>()
+        val seen = HashSet<String>()
+        for (raw in THINKING.replace(text, "").lines()) {
+            var line = HEADING.replace(raw.replace("**", "").replace("__", ""), "").trimEnd()
+            if (lines.isEmpty()) line = LEAD.replace(line, "")
+            val key = line.trim().lowercase()
+            when {
+                key.isEmpty() -> if (lines.isNotEmpty() && lines.last().isNotEmpty()) lines += ""
+                seen.add(key) -> lines += line
+            }
+        }
+        return lines.joinToString("\n").trim()
+    }
+
+    /**
+     * True when a reply that is still streaming has started repeating itself:
+     * its last [LOOP_TAIL] characters already appear [LOOP_COUNT] times. The
+     * app then stops the model at once instead of waiting for the length cap.
+     * List outputs do not trip it: their lines carry different numbers.
+     */
+    fun looping(text: CharSequence): Boolean {
+        if (text.length < LOOP_MIN) return false
+        val tail = text.subSequence(text.length - LOOP_TAIL, text.length).toString()
+        if (tail.isBlank()) return false
+        var count = 0
+        var at = text.indexOf(tail)
+        while (at >= 0) {
+            if (++count >= LOOP_COUNT) return true
+            at = text.indexOf(tail, at + 1)
+        }
+        return false
+    }
+
+    /**
+     * The model's "[n] | feeling | strength" lines for [batch]. Numbers outside
+     * the batch and feelings not on the list are dropped; a missing strength
+     * counts as 2 (clear); the first label for a message wins.
+     */
+    fun mood(output: String, batch: ChatContext): List<Labelled> {
+        val out = LinkedHashMap<Long, Labelled>()
+        for (line in output.lineSequence()) {
+            val m = MOOD.find(line) ?: continue
+            val message = batch.messageOf(m.groupValues[1].toInt()) ?: continue
+            val feeling = Feeling.of(m.groupValues[2]) ?: continue
+            val strength = m.groupValues[3].toIntOrNull() ?: 2
+            if (message.sequence !in out) out[message.sequence] = Labelled(message, feeling, strength, byModel = true)
+        }
+        return out.values.toList()
+    }
 
     /** Cited messages, in order of first citation; numbers outside the prompt are ignored. */
     fun citations(text: String, context: ChatContext): List<Pair<Int, AnalysisMessage>> =
@@ -85,16 +152,53 @@ object Read {
         return Timetable(slots, output.trim())
     }
 
-    /** Same decision said twice (two slices, or reworded): keep the first. */
+    /**
+     * Same decision said twice (two slices, or reworded): keep the first. Two
+     * decisions are the same when they name the same people and numbers and
+     * share most other words (Jaccard similarity: shared words / all words,
+     * like Python's len(a & b) / len(a | b)). "Meet at 5" and "Meet at 6" stay
+     * apart: a changed time is news.
+     */
     fun dedupe(decisions: List<Decision>): List<Decision> {
-        val seen = HashSet<String>()
-        return decisions.filter { seen.add(key(it.text)) }
+        val kept = ArrayList<Pair<Decision, Gist>>()
+        for (d in decisions) {
+            val gist = Gist.of(d.text)
+            if (kept.none { (_, other) -> other.sameAs(gist) }) kept += d to gist
+        }
+        return kept.map { it.first }
     }
 
-    private fun key(text: String): String =
-        text.lowercase().filter { it.isLetterOrDigit() || it == '_' }.take(KEY_LENGTH)
+    /** What makes two decisions the same: their tags and numbers exactly, their other words mostly. */
+    private class Gist(val fixed: Set<String>, val words: Set<String>) {
+        fun sameAs(other: Gist): Boolean {
+            if (fixed != other.fixed) return false
+            if (words.isEmpty() || other.words.isEmpty()) return words == other.words
+            val shared = words.count { it in other.words }
+            return shared.toDouble() / (words.size + other.words.size - shared) >= SAME_DECISION
+        }
+
+        companion object {
+            fun of(text: String): Gist {
+                val fixed = HashSet<String>()
+                val words = HashSet<String>()
+                for (w in Words.of(text)) {
+                    if (Words.isTag(w)) {
+                        fixed += w
+                        continue
+                    }
+                    NUMBER.findAll(w).forEach { fixed += it.value } // "5pm" -> 5
+                    val letters = w.lowercase().filter { it.isLetter() }
+                    if (letters.length > 2) words += Words.stem(letters)
+                }
+                return Gist(fixed, words)
+            }
+        }
+    }
 
     private const val MAX_REPLIES = 3
     private const val MAX_SLOTS = 20
-    private const val KEY_LENGTH = 60
+    private const val SAME_DECISION = 0.6
+    private const val LOOP_MIN = 240
+    private const val LOOP_TAIL = 60
+    private const val LOOP_COUNT = 3
 }

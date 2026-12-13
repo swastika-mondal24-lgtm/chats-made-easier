@@ -5,8 +5,12 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.NoRepeatNgramConfig
+import com.google.ai.edge.litertlm.SamplerConfig
 import java.io.File
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.map
 
 /**
@@ -36,10 +40,25 @@ class LiteRtRuntime(private val cacheDir: File, private val useGpu: Boolean = tr
         )
     }
 
-    private fun open(file: File, backend: Backend): Engine =
-        Engine(EngineConfig(modelPath = file.absolutePath, backend = backend, cacheDir = cacheDir.path))
-            .also { it.initialize() }
+    private fun open(file: File, backend: Backend): Engine = Engine(
+        EngineConfig(
+            modelPath = file.absolutePath,
+            backend = backend,
+            // Prompt plus reply. Set explicitly: the model's own default can be
+            // far larger (more memory) or smaller (long Hindi prompts would not fit).
+            maxNumTokens = MAX_TOKENS,
+            cacheDir = cacheDir.path
+        )
+    ).also { it.initialize() }
+
+    companion object {
+        /** Assist prompts stay under about 3,000 tokens (ContextPicker's budget), leaving room for the reply. */
+        const val MAX_TOKENS = 4096
+    }
 }
+
+/** Longest exact token run that may appear twice in one reply. */
+private const val NO_REPEAT_NGRAM = 16
 
 /** The model could not start on any backend. The message names each backend's error. */
 class ModelLoadException(message: String) : RuntimeException(message)
@@ -53,13 +72,32 @@ private const val MAX_ERROR_CHARS = 400
 private class LiteRtModel(private val engine: Engine, override val backend: String) : LocalModel {
     private var current: Conversation? = null
 
-    override fun generate(prompt: String): Flow<String> {
+    override fun generate(prompt: String, options: GenerateOptions): Flow<String> {
         // A new conversation per prompt: each answer must depend only on the
-        // masked text given now, never on an earlier chat's prompt.
-        current?.close()
-        val conversation = engine.createConversation(ConversationConfig())
+        // masked text given now, never on an earlier chat's prompt. A reply the
+        // reader stopped early may still run natively: stop it before closing.
+        current?.let { stop(it) }
+        val conversation = engine.createConversation(
+            ConversationConfig(
+                // Without this the model samples with its defaults (about
+                // temperature 1.0): too random for facts from a chat.
+                samplerConfig = SamplerConfig(
+                    topK = options.topK,
+                    topP = options.topP,
+                    temperature = options.temperature
+                ),
+                maxOutputToken = options.maxOutputTokens
+            )
+        )
         current = conversation
-        return conversation.sendMessageAsync(prompt).map { it.toString() }
+        return conversation
+            // Bans repeating any 16-token run exactly: stops the loops small
+            // models fall into, without touching list formats (their lines differ).
+            .sendMessageAsync(prompt, noRepeatNgramConfig = NoRepeatNgramConfig(noRepeatNgramSize = NO_REPEAT_NGRAM))
+            // The library streams through a 64-piece buffer and drops pieces when
+            // it is full; an unlimited buffer keeps every word.
+            .buffer(Channel.UNLIMITED)
+            .map { it.toString() }
     }
 
     override fun cancel() {
@@ -67,8 +105,14 @@ private class LiteRtModel(private val engine: Engine, override val backend: Stri
     }
 
     override fun close() {
-        current?.close()
+        current?.let { stop(it) }
         current = null
         engine.close()
+    }
+
+    /** Stops [conversation]'s native generation, if any, then frees it. A failure here must not block the next reply. */
+    private fun stop(conversation: Conversation) {
+        runCatching { conversation.cancelProcess() }
+        runCatching { conversation.close() }
     }
 }

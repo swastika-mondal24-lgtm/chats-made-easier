@@ -11,6 +11,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindQuery
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.VerifiedWhenSaved
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Assistant
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Read
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.TextGenerator
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.WorkShare
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ActionResult
@@ -29,6 +30,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewDecisions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewSession
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ValueKind
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.VerifiedConversation
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.GenerateOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.LocalModel
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
@@ -43,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -961,16 +964,21 @@ class ImportViewModel(
         }
     }
 
-    /** Runs the current tab with the model. One run at a time. */
+    /**
+     * Runs the current tab with the model. One run at a time. Mood also runs
+     * without a model (words and emoji only), but not while one is loading:
+     * the closer reading is worth the few seconds' wait.
+     */
     fun runAssist() {
         val view = _state.value.assist ?: return
-        val model = assistModel ?: return
+        val model = assistModel
         if (view.running) return
+        if (model == null && (view.tab != AssistTab.MOOD || view.model == AssistModel.LOADING)) return
         val ready = when (view.tab) {
             AssistTab.ASK -> view.question.isNotBlank()
             AssistTab.TIMETABLE -> view.request.isNotBlank()
             AssistTab.SHARE -> view.split != null
-            AssistTab.DECISIONS, AssistTab.REPLY -> true
+            AssistTab.DECISIONS, AssistTab.REPLY, AssistTab.MOOD -> true
         }
         if (!ready) return
         val id = sessionId
@@ -982,7 +990,7 @@ class ImportViewModel(
                 updateAssist { it.copy(running = false, needsCheck = true) }
                 return@launch
             }
-            val assistant = Assistant(generatorOf(model))
+            val assistant = Assistant(model?.let { generatorOf(it) })
             val onPiece: (String) -> Unit = { piece ->
                 if (id == sessionId) updateAssist { it.copy(streaming = it.streaming + piece) }
             }
@@ -1012,6 +1020,13 @@ class ImportViewModel(
                             ({ v: AssistView -> v.copy(timetable = table) })
                         }
 
+                        AssistTab.MOOD -> {
+                            val report = assistant.mood(messages) { done, total ->
+                                if (id == sessionId) updateAssist { it.copy(progress = done to total) }
+                            }
+                            ({ v: AssistView -> v.copy(mood = report) })
+                        }
+
                         AssistTab.SHARE -> {
                             val split = view.split ?: return@withContext { v: AssistView -> v }
                             val text = assistant.announce(split, messages, onPiece)
@@ -1032,13 +1047,23 @@ class ImportViewModel(
         }
     }
 
-    /** The model as Assist uses it: the whole reply, streamed piece by piece to [onPiece]. */
-    private fun generatorOf(model: LocalModel) = TextGenerator { prompt, onPiece ->
+    /**
+     * The model as Assist uses it: the whole reply, streamed piece by piece to
+     * [onPiece], sampled as the feature asks ([Sampling]). A reply that starts
+     * repeating itself ([Read.looping]) is cut there and the model stopped,
+     * instead of running on to its length cap.
+     */
+    private fun generatorOf(model: LocalModel) = TextGenerator { prompt, sampling, onPiece ->
         val out = StringBuilder()
-        model.generate(prompt).collect { piece ->
-            out.append(piece)
-            onPiece(piece)
-        }
+        val options = GenerateOptions(temperature = sampling.temperature, maxOutputTokens = sampling.maxTokens)
+        model.generate(prompt, options)
+            .takeWhile { !Read.looping(out) }
+            .collect { piece ->
+                out.append(piece)
+                onPiece(piece)
+            }
+        // takeWhile stopped reading, but native generation runs on until told to stop.
+        if (Read.looping(out)) model.cancel()
         out.toString()
     }
 

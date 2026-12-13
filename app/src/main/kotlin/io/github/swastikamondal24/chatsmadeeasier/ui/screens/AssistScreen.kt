@@ -4,12 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -29,6 +34,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.swastikamondal24.chatsmadeeasier.R
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Feeling
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.Labelled
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.MoodReport
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Names
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.importing.AssistModel
@@ -41,6 +49,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.components.Pill
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.PrimaryButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.QuietButton
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.SectionLabel
+import io.github.swastikamondal24.chatsmadeeasier.ui.components.StatRow
 import io.github.swastikamondal24.chatsmadeeasier.ui.components.TopBar
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.LocalAppColors
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
@@ -67,7 +76,7 @@ class AssistActions(
 )
 
 /**
- * Step 13: the on-device model working on the open chat. Five tabs share one
+ * Step 13: the on-device model working on the open chat. Six tabs share one
  * screen: pick what to do, which period the model may read, type, run.
  *
  * Everything the view model holds is masked (tags). This screen puts members'
@@ -138,6 +147,21 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                         actions.onRun,
                         Modifier.testTag("assist_run"),
                         enabled = canRun && view.request.isNotBlank()
+                    )
+                }
+
+                AssistTab.MOOD -> {
+                    Muted(
+                        stringResource(
+                            if (modelReady) R.string.assist_mood_note else R.string.assist_mood_note_no_model
+                        )
+                    )
+                    // Works without the model too (words and emoji only), but waits for one that is loading.
+                    PrimaryButton(
+                        stringResource(R.string.assist_mood_run),
+                        actions.onRun,
+                        Modifier.testTag("assist_run"),
+                        enabled = !view.running && !view.needsCheck && view.model != AssistModel.LOADING
                     )
                 }
 
@@ -228,7 +252,10 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                     table.slots.forEach { slot ->
                         AppCard {
                             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                Text(shown("${slot.day} · ${slot.time}"), style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    shown("${slot.day} \u00B7 ${slot.time}"),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
                                 if (slot.suggested) {
                                     Pill(stringResource(R.string.assist_suggested), LocalAppColors.current.checked)
                                 }
@@ -257,6 +284,10 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                     }
                 }
 
+                AssistTab.MOOD -> view.mood?.let { report ->
+                    MoodResult(report, shown, name, actions.onOpenSource)
+                }
+
                 AssistTab.SHARE -> view.split?.let { split ->
                     split.assignments.forEach { a ->
                         AppCard(Modifier.testTag("assist_assignment_" + a.member.value)) {
@@ -269,7 +300,7 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
                                 )
                             )
                             if (a.tasks.isEmpty()) Muted(stringResource(R.string.assist_no_tasks))
-                            a.tasks.forEach { Text("• " + shown(it)) }
+                            a.tasks.forEach { Text("\u2022 " + shown(it)) }
                         }
                     }
                     if (split.inactive.isNotEmpty()) {
@@ -294,6 +325,140 @@ fun AssistScreen(view: AssistView, actions: AssistActions) {
         }
     }
 }
+
+/**
+ * The mood report: overall mix, each feeling's count as a bar, the last days,
+ * each member's usual tone, and the strongest messages either way (tap to open
+ * them in the chat). Every number is a count of labels, so it can be checked.
+ */
+@Composable
+private fun MoodResult(
+    report: MoodReport,
+    shown: (String) -> String,
+    name: (Alias) -> String,
+    onOpenSource: (Long) -> Unit
+) {
+    if (report.labelled == 0) {
+        Muted(stringResource(R.string.assist_nothing_to_read))
+        return
+    }
+    val positive = report.counts.filterKeys { it.valence > 0 }.values.sum()
+    val negative = report.counts.filterKeys { it.valence < 0 }.values.sum()
+    AppCard(Modifier.testTag("assist_mood")) {
+        Text(
+            stringResource(R.string.assist_mood_mostly, feelingLabel(report.top)),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Muted(
+            stringResource(
+                R.string.assist_mood_mix,
+                percent(positive, report.labelled),
+                percent(report.counts[Feeling.NEUTRAL] ?: 0, report.labelled),
+                percent(negative, report.labelled)
+            )
+        )
+        val most = (report.counts.values.maxOrNull() ?: 0).coerceAtLeast(1)
+        Feeling.entries.filter { (report.counts[it] ?: 0) > 0 }.forEach { feeling ->
+            val count = report.counts[feeling] ?: 0
+            StatRow(feelingLabel(feeling), count.toString())
+            FeelingBar(count.toFloat() / most, feeling)
+        }
+        Muted(
+            stringResource(R.string.assist_mood_checked, report.checkedByModel.toString(), report.labelled.toString())
+        )
+    }
+
+    if (report.days.size > 1) {
+        SectionLabel(stringResource(R.string.assist_mood_days))
+        report.days.takeLast(MOOD_DAYS).asReversed().forEach { day ->
+            StatRow(
+                dayOf(day.date.atStartOfDay()),
+                stringResource(R.string.assist_mood_day, feelingLabel(day.top), day.messages.toString()),
+                valueColor = toneColor(day.score)
+            )
+        }
+    }
+
+    if (report.members.isNotEmpty()) {
+        SectionLabel(stringResource(R.string.assist_mood_members))
+        report.members.forEach { member ->
+            StatRow(
+                name(member.member),
+                stringResource(R.string.assist_mood_day, feelingLabel(member.top), member.messages.toString()),
+                valueColor = toneColor(member.score)
+            )
+        }
+    }
+
+    if (report.brightest.isNotEmpty()) SectionLabel(stringResource(R.string.assist_mood_brightest))
+    report.brightest.forEach { label -> MoodRow(label, shown, name, onOpenSource) }
+    if (report.darkest.isNotEmpty()) SectionLabel(stringResource(R.string.assist_mood_darkest))
+    report.darkest.forEach { label -> MoodRow(label, shown, name, onOpenSource) }
+    Muted(stringResource(R.string.assist_mood_disclaimer))
+}
+
+@Composable
+private fun MoodRow(label: Labelled, shown: (String) -> String, name: (Alias) -> String, onOpenSource: (Long) -> Unit) {
+    val m = label.message
+    SourceRow(
+        feelingLabel(label.feeling) + " \u00B7",
+        m.dateTime,
+        (m.senderAlias?.let(name)?.let { "$it: " } ?: "") + shown(m.maskedText),
+        onClick = { onOpenSource(m.sequence) }
+    )
+}
+
+/** A plain proportion bar; the count is always written next to it, so colour is never the only signal. */
+@Composable
+private fun FeelingBar(fraction: Float, feeling: Feeling) {
+    val colors = LocalAppColors.current
+    val fill = when {
+        feeling.valence > 0 -> colors.checked
+        feeling.valence < 0 -> colors.review
+        else -> colors.muted
+    }
+    val track = colors.elevated
+    Canvas(
+        Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+    ) {
+        drawRoundRect(track, cornerRadius = CornerRadius(3.dp.toPx()))
+        drawRoundRect(fill, size = Size(size.width * fraction, size.height), cornerRadius = CornerRadius(3.dp.toPx()))
+    }
+}
+
+@Composable
+private fun toneColor(score: Double): Color? = when {
+    score >= TONE_STEP -> LocalAppColors.current.checked
+    score <= -TONE_STEP -> LocalAppColors.current.review
+    else -> null
+}
+
+private fun percent(part: Int, whole: Int): String {
+    if (whole == 0) return "0"
+    return Math.round(part * 100.0 / whole).toString()
+}
+
+@Composable
+private fun feelingLabel(feeling: Feeling): String = stringResource(
+    when (feeling) {
+        Feeling.HAPPY -> R.string.feeling_happy
+        Feeling.GRATEFUL -> R.string.feeling_grateful
+        Feeling.EXCITED -> R.string.feeling_excited
+        Feeling.NEUTRAL -> R.string.feeling_neutral
+        Feeling.CONFUSED -> R.string.feeling_confused
+        Feeling.WORRIED -> R.string.feeling_worried
+        Feeling.SAD -> R.string.feeling_sad
+        Feeling.ANGRY -> R.string.feeling_angry
+    }
+)
+
+/** Days listed in the report, newest first. */
+private const val MOOD_DAYS = 14
+
+/** Average score (-6..+6) from which a day or member is shown as clearly warm or tense. */
+private const val TONE_STEP = 0.5
 
 @Composable
 private fun ModelStatus(model: AssistModel, onOpenModel: () -> Unit) {
@@ -369,6 +534,7 @@ private fun tabLabel(tab: AssistTab): String = stringResource(
         AssistTab.DECISIONS -> R.string.assist_tab_decisions
         AssistTab.REPLY -> R.string.assist_tab_reply
         AssistTab.TIMETABLE -> R.string.assist_tab_timetable
+        AssistTab.MOOD -> R.string.assist_tab_mood
         AssistTab.SHARE -> R.string.assist_tab_share
     }
 )

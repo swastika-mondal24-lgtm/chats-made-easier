@@ -32,4 +32,14 @@ internal object Chats {
         msg(11, P2, "done"),
         msg(12, P3, "canteen chalein?")
     )
+
+    /** Messages with clear feelings, in English, Hinglish and Hindi (synthetic). */
+    val MOODY: List<AnalysisMessage> = listOf(
+        msg(1, P1, "thanks yaar, you saved me \uD83D\uDE4F"),
+        msg(2, P2, "kal ka exam soch ke bahut tension ho rahi hai"),
+        msg(3, P3, "ok 5 baje"),
+        msg(4, P1, "ye bakwas plan kisne banaya"),
+        msg(5, P2, "\u092c\u0939\u0941\u0924 \u0916\u0941\u0936 \u0939\u0942\u0901 \u0906\u091c"),
+        msg(6, P3, "I am not happy with the marks")
+    )
 }

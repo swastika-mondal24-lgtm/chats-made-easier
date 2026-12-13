@@ -1,6 +1,7 @@
 package io.github.swastikamondal24.chatsmadeeasier.importing
 
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ImportSource
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.GenerateOptions
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.KnownModels
 import io.github.swastikamondal24.chatsmadeeasier.core.llm.LocalModel
@@ -42,15 +43,20 @@ class AssistFlowTest {
 
     private class FakeModel(private val reply: (String) -> String) : LocalModel {
         val prompts = ArrayList<String>()
+        val options = ArrayList<GenerateOptions>()
         var closed = false
+        var cancelled = false
         override val backend = "CPU"
 
-        override fun generate(prompt: String): Flow<String> {
+        override fun generate(prompt: String, options: GenerateOptions): Flow<String> {
             prompts += prompt
+            this.options += options
             return flowOf(*reply(prompt).chunked(4).toTypedArray())
         }
 
-        override fun cancel() = Unit
+        override fun cancel() {
+            cancelled = true
+        }
 
         override fun close() {
             closed = true
@@ -165,6 +171,44 @@ class AssistFlowTest {
         val timeline = vm.state.value.assist!!.timeline!!
         assertEquals(1, timeline.decisions.size)
         assertEquals(1, timeline.read)
+    }
+
+    @Test fun `mood works without a model, from words and emoji only`() = runTest(dispatcher) {
+        val vm = openChat(FakeModels(null))
+        assertEquals(AssistModel.MISSING, vm.state.value.assist!!.model)
+        vm.setAssistTab(AssistTab.MOOD)
+        vm.runAssist()
+        advanceUntilIdle()
+        val mood = vm.state.value.assist!!.mood!!
+        assertEquals(4, mood.labelled)
+        assertEquals(0, mood.checkedByModel)
+        assertFalse(vm.state.value.assist!!.running)
+    }
+
+    @Test fun `mood with the model sends tags only and samples for a list`() = runTest(dispatcher) {
+        val model = FakeModel { p -> if (p.contains("Label the feeling")) "[1] | worried | 2" else "" }
+        val vm = openChat(FakeModels(model))
+        vm.setAssistTab(AssistTab.MOOD)
+        vm.runAssist()
+        advanceUntilIdle()
+        val mood = vm.state.value.assist!!.mood!!
+        assertEquals(1, mood.checkedByModel)
+        val prompt = model.prompts.single()
+        assertFalse("names never reach the model", prompt.contains("Asha") || prompt.contains("Ravi"))
+        assertEquals(0.1, model.options.single().temperature, 0.0001)
+        assertEquals(700, model.options.single().maxOutputTokens)
+    }
+
+    @Test fun `a reply that loops is cut and the model stopped`() = runTest(dispatcher) {
+        val loop = "PERSON_1 makes the graphs [3] and PERSON_2 the tables [4]. ".repeat(20)
+        val model = FakeModel { loop }
+        val vm = openChat(FakeModels(model))
+        vm.setAssistQuestion("who makes graphs")
+        vm.runAssist()
+        advanceUntilIdle()
+        val answer = vm.state.value.assist!!.answer!!
+        assertTrue(answer.text.length < loop.trim().length / 2)
+        assertTrue(model.cancelled)
     }
 
     @Test fun `no Assist while messages still need review`() = runTest(dispatcher) {

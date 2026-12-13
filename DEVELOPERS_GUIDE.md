@@ -1842,3 +1842,154 @@ with an error"), Stop during decisions.
   and statistics should move into their own controllers. Prompt quality is
   measured only by unit tests with a fake model; a small on-phone evaluation
   set (synthetic chats with known answers) is the next step.
+
+## 21. Better answers and Mood (Phase 2, step 13b)
+
+Decision record: [ADR 0020](docs/adr/0020-answer-quality-and-mood.md).
+
+### Purpose
+
+Make Assist's answers steadier and better grounded, and add Mood: the
+emotion and sentiment of a chat, per day and per member, from the same
+on-device model with no retraining.
+
+### Why the answers were poor, and what changed
+
+| Cause | Fix | Where |
+|---|---|---|
+| The model sampled with its defaults (about temperature 1.0), so word choice was random | Per-task sampling: answers 0.2, lists 0.1, drafts 0.7, each with a token cap | `Generation.kt` (`Sampling`), `LocalModel.kt` (`GenerateOptions`), `LiteRtRuntime.kt` |
+| Search missed "acha" for "accha", Hindi script, synonyms; common words counted like rare ones | Spelling skeletons, Hindi-to-English letters, synonym groups, inverse document frequency, member tags match sender | `Words.kt`, `ContextPicker.kt` |
+| Long rule lists, no example of the output | Task and question first, chat, short rules, question again last, one worked example | `Prompts.kt` |
+| Loops ran for minutes | No-repeat-ngram in the engine, plus a loop guard that stops the model | `LiteRtRuntime.kt`, `Read.looping`, `ImportViewModel.generatorOf` |
+| Streamed words could be dropped | Unlimited buffer on the library's flow | `LiteRtRuntime.kt` |
+| Markdown, "Answer:" and repeated lines on screen | `Read.clean` | `Results.kt` |
+
+### How Gemma does emotion analysis here (no retraining)
+
+A general model like Gemma already "knows" what thanks, worry or anger look
+like, in English and in Hinglish. What it lacks is a fixed vocabulary and a
+format we can count. So:
+
+1. **Fixed labels.** The prompt lists 8 feelings (happy, grateful, excited,
+   neutral, confused, worried, sad, angry) and a strength 1 to 3. Eight is
+   about the most a 2-4B model labels consistently.
+2. **One worked example** of four Hinglish messages and their labels, so the
+   model copies the format.
+3. **One line per message**, `[n] | feeling | strength`, read back by
+   `Read.mood`: unknown feelings and numbers that were not in the batch are
+   dropped, common synonyms ("anxious") are accepted.
+4. **Small batches** (30 messages) so the model never has to keep track of
+   hundreds of lines.
+5. **Code does the arithmetic.** Small models miscount, so they only label
+   single messages; `Mood.report` counts per feeling, per day and per member,
+   and picks the strongest messages either way.
+
+A word and emoji list (`MoodWords`) labels every message first, instantly
+and with no model, so Mood works even with no model installed. With a
+model, the newest 150 messages worth a closer look are relabelled by it,
+because it reads tone, sarcasm and Hinglish phrasing the list cannot.
+
+Fine-tuning (LoRA) is possible later: it needs a labelled Hinglish dataset,
+training on a computer, conversion to a LiteRT-LM file, and a new pinned
+download. Do it only once an evaluation set shows prompting is not enough.
+
+### Architecture
+
+```
+Assist "Mood" tab -> ImportViewModel.runAssist (works with no model) -> Assistant.mood
+    Mood.byWords: every text message -> MoodWords.feel (emoji, words, negation, "bahut")
+    with a model:
+      Mood.worthChecking (newest first, skip "ok"/"haan") -> Mood.batches (30 or 6,000 chars)
+      -> Prompts.mood -> TextGenerator (Sampling.LIST) -> Read.mood -> the model's label wins
+    Mood.report: counts, days, members, brightest and darkest messages
+-> AssistView.mood (memory only) -> AssistScreen MoodResult
+```
+
+| File | Responsibility |
+|---|---|
+| `core/assist/.../Generation.kt` | `Sampling` (temperature and token cap per task) and `TextGenerator` |
+| `core/assist/.../Words.kt` | Word keys for matching: lower case, English stem, spelling skeleton, Hindi to English letters |
+| `core/assist/.../ContextPicker.kt` | Message search with concepts, synonyms, IDF weights, question types; slices for long jobs |
+| `core/assist/.../ChatContext.kt` | Prompt lines: date once per day, then `[n] 18:05 PERSON_2: text` |
+| `core/assist/.../Prompts.kt` | Every prompt, now with worked examples, plus the mood prompt |
+| `core/assist/.../Results.kt` | `Read.clean`, `Read.looping`, `Read.mood`, decision de-duplication |
+| `core/assist/.../Mood.kt` | `Feeling`, `Labelled`, `MoodReport`; word layer, batching, the report |
+| `core/assist/.../MoodWords.kt` | The word and emoji list with negation and intensifiers |
+| `core/llm/.../LocalModel.kt` | `GenerateOptions` for one reply |
+| `core/llm/.../LiteRtRuntime.kt` | Sampler, token caps, no-repeat-ngram, unlimited buffer, safe stop |
+| `app/.../importing/ImportViewModel.kt` | `generatorOf` (options and loop guard); Mood runs without a model |
+| `app/.../ui/screens/AssistScreen.kt` | The Mood tab and `MoodResult` |
+
+### Kotlin and Android concepts used here
+
+- **Temperature, top-k, top-p.** The model scores every possible next word;
+  sampling picks one. Temperature near 0 almost always picks the top word
+  (Python: `max(scores)`), higher spreads the choice (`random.choices` with
+  flatter weights). Top-k and top-p limit the choice to the likeliest words.
+- **`Flow.buffer(Channel.UNLIMITED)`** on a `callbackFlow` resizes the
+  library's own queue (operator fusion) instead of adding a second one.
+  C++: replacing a fixed-size ring buffer with a `std::deque`.
+- **`takeWhile`** on a flow stops collecting when the condition fails, like
+  `itertools.takewhile`. It does not stop the native generation, so the code
+  then calls `model.cancel()`.
+- **`enum class Feeling(val label: String, val valence: Int)`**: an enum
+  whose values carry data, like a Python `Enum` with a tuple value.
+- **`groupingBy { }.eachCount()`**: counts by key, like
+  `collections.Counter(f(x) for x in xs)`.
+- **`LinkedHashMap`** keeps insertion order, like a Python `dict`.
+- **`checkNotNull(model) { "..." }`** throws `IllegalStateException` with the
+  message when null, like `assert model is not None, "..."` that is never
+  compiled out.
+- **Inverse document frequency** `ln((N + 1) / (df + 0.5))`: a word in 2 of
+  1,000 messages weighs about 6, one in 500 about 0.7.
+
+### Alternatives and why not
+
+- Fine-tuning: see above; later, with data.
+- A separate sentiment classifier: another download, weak on Hinglish.
+- JSON output for mood labels: one broken bracket loses the whole batch.
+- Repetition penalty instead of no-repeat-ngram: it also discourages
+  repeating tags, numbers and list formats, which answers need.
+
+### How to test
+
+JVM (no phone): `./gradlew :core:assist:test :app:testDebugUnitTest`.
+Expected: 51 tests in `:core:assist` (new: `WordsTest`, `MoodTest`, more in
+`ContextPickerTest`, `ReadTest`, `AssistantTest`), and `AssistFlowTest` (7).
+
+On the S24+ (model installed), with a synthetic or your own chat:
+1. **Ask** "report kab submit karna hai?" in a Hinglish chat. Expected: one
+   to four short Hinglish sentences with [n] markers, no `**` or "Answer:",
+   the same answer when asked twice.
+2. **Ask** with a different spelling than the chat ("acha" vs "accha") or in
+   Hindi script. Expected: the same sources as with the chat's spelling.
+3. **Decisions**: expected fewer duplicates; "meet at 5" changed to "meet
+   at 6" shows both.
+4. **Reply**: three different drafts in the chat's style.
+5. **Mood with no model** (delete the model or before installing): tap Mood,
+   "Read the mood". Expected: instant result, "Read closely by the model:
+   0 of N".
+6. **Mood with the model**: expected progress "Parts read: x of y" (up to 5),
+   then the mix, bars, days (newest first), members, warmest and hardest
+   messages; tapping one opens the chat at it.
+7. Leave and reopen the chat: the mood result is gone (memory only).
+
+Edge cases: a chat with only media (Mood: "No messages to read"); sarcasm
+("great, cancelled again" should be angry or sad with the model, may be
+happy without); "not happy" and "tension nahi" are not counted as happy or
+worried by the word list; Stop during Mood; a saved chat marked "Check
+again" (refused, as for all of Assist).
+
+### Flags
+
+- **Security and privacy:** mood is an inference about people; it is kept in
+  memory only, never saved, and shown with a disclaimer (PRIVACY_DESIGN,
+  THREAT_MODEL T33). The model still receives tags only.
+- **Performance:** Mood with a model is up to 5 calls of about 300 output
+  tokens each. The loop guard runs on every streamed piece but is a substring
+  search over at most a few thousand characters.
+- **Technical debt:** the word list and synonym groups are hand-made and
+  need upkeep. Prompt quality still has no on-phone evaluation set; build one
+  from synthetic chats with known answers and known moods before any
+  fine-tuning. `ImportViewModel` keeps growing; Assist should move to its
+  own controller.

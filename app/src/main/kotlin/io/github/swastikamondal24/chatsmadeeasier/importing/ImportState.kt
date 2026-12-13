@@ -7,6 +7,7 @@ import io.github.swastikamondal24.chatsmadeeasier.core.analysis.FindFilter
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Found
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.Period
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Answer
+import io.github.swastikamondal24.chatsmadeeasier.core.assist.MoodReport
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timeline
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Timetable
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.WorkSplit
@@ -247,8 +248,8 @@ data class ModelView(
     val speedError: String? = null
 )
 
-/** Step 13: the five things Assist does. */
-enum class AssistTab { ASK, DECISIONS, REPLY, TIMETABLE, SHARE }
+/** Step 13: the things Assist does. MOOD (step 13b) and SHARE also work without the model. */
+enum class AssistTab { ASK, DECISIONS, REPLY, TIMETABLE, MOOD, SHARE }
 
 /** Whether the model is ready for Assist. Work sharing needs none of these. */
 enum class AssistModel { LOADING, READY, MISSING, FAILED }
@@ -287,7 +288,9 @@ data class AssistView(
     val replies: List<String>? = null,
     val timetable: Timetable? = null,
     val split: WorkSplit? = null,
-    val announcement: String? = null
+    val announcement: String? = null,
+    /** Feelings over the period. Sensitive: kept in memory only, never saved (PRIVACY_DESIGN). */
+    val mood: MoodReport? = null
 )
 
 /** A short message shown once, at the bottom of the screen. */
