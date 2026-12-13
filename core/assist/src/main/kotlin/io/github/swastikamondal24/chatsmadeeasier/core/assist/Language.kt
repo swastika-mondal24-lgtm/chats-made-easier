@@ -11,9 +11,16 @@ package io.github.swastikamondal24.chatsmadeeasier.core.assist
  * A wrong guess costs little (the person can rephrase), and it runs in microseconds.
  */
 enum class Language(val instruction: String) {
-    ENGLISH("Answer in English."),
-    HINDI("Answer in Hindi, in Devanagari script."),
-    HINGLISH("Answer in Hinglish: Hindi written in English letters, the way the chat writes it.");
+    ENGLISH("Write in English."),
+    HINDI(
+        "Write in Hindi, in Devanagari script (for example: \"" +
+            "\u0930\u093f\u092a\u094b\u0930\u094d\u091f \u0936\u0941\u0915\u094d\u0930\u0935\u093e\u0930 " +
+            "\u0915\u094b \u091c\u092e\u093e \u0915\u0930\u0928\u0940 \u0939\u0948\u0964\")."
+    ),
+    HINGLISH(
+        "Write in Hinglish: Hindi in English letters, the way the chat writes it " +
+            "(for example: \"Report Friday 5 baje tak submit karni hai.\")."
+    );
 
     companion object {
         /** Unicode block for Devanagari (Hindi, Marathi, Nepali). */

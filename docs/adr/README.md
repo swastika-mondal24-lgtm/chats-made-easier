@@ -29,3 +29,4 @@ Format: [0000-template.md](0000-template.md). File names are
 | [0017](0017-chat-statistics.md) | Chat statistics, search and "found in this chat", without a model | Accepted |
 | [0018](0018-on-device-model.md) | On-device model: Gemma 4 through LiteRT-LM, picked by the person, pinned by hash | Accepted |
 | [0019](0019-assist-features.md) | Assist: ask, decisions, replies, timetable and work split on the phone | Accepted |
+| [0020](0020-answer-quality-and-mood.md) | Better Assist answers (sampling, Hinglish-aware search, prompts) and Mood without retraining | Accepted |

@@ -4,6 +4,19 @@ import java.io.File
 import kotlinx.coroutines.flow.Flow
 
 /**
+ * How to sample one reply (Python analogy: the keyword arguments of a
+ * `generate(...)` call). Low [temperature] makes the model pick the most
+ * likely words: right for facts and lists. Higher gives varied wording: right
+ * for reply drafts. [maxOutputTokens] stops a reply that runs on or loops.
+ */
+data class GenerateOptions(
+    val temperature: Double = 0.3,
+    val topK: Int = 40,
+    val topP: Double = 0.95,
+    val maxOutputTokens: Int? = null
+)
+
+/**
  * A loaded on-device model. Text in, text out, streamed piece by piece.
  *
  * Only masked text is ever passed in (ADR 0014, ADR 0018): the caller builds
@@ -17,7 +30,7 @@ interface LocalModel : AutoCloseable {
     val backend: String
 
     /** Streams the reply to one self-contained [prompt] (no memory of earlier calls). */
-    fun generate(prompt: String): Flow<String>
+    fun generate(prompt: String, options: GenerateOptions = GenerateOptions()): Flow<String>
 
     /** Stops a reply that is being generated. */
     fun cancel()

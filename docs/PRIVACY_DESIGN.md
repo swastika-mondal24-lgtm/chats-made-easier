@@ -297,3 +297,19 @@ Design in [ADR 0018](adr/0018-on-device-model.md).
   clipboard preview.
 - Work sharing uses exact message counts and active days per member, not the model.
 
+## Mood (Phase 2, step 13b)
+
+- Mood is an inference about how people feel, which is sensitive even when
+  the chat itself is masked. It is therefore:
+  - computed only from masked text through the same analysis door as Assist;
+  - kept in memory with the open chat and dropped with it, never saved,
+    never exported, never part of a backup;
+  - shown with a plain note that it is a guess from words, emoji and the
+    model's reading, can be wrong with sarcasm and inside jokes, and is for
+    noticing patterns, not judging people;
+  - always traceable: every highlighted message opens the chat at it, and
+    every number on the screen is a count of per-message labels.
+- The word and emoji list runs on the phone in microseconds; the model, when
+  used, runs on the phone too and receives tags, never names.
+- No per-person "mood score" is stored or compared over time.
+

@@ -11,16 +11,71 @@ class ContextPickerTest {
         val seqs = context.messages.map { it.sequence }
         // Message 4 and 5 mention graphs; neighbours 2..7 come with them.
         assertEquals((2L..7L).toList(), seqs)
-        assertTrue(context.text.startsWith("[1] Sat 14 Mar 09:20 PERSON_2: friday 5 pm tak"))
+        // The date once per day, then "[n] time sender: text".
+        assertTrue(context.text.startsWith("## Sat 14 Mar 2026\n[1] 09:20 PERSON_2: friday 5 pm tak"))
     }
 
     @Test
-    fun tagsInTheQuestionFindTheirMessages() {
-        val seqs = ContextPicker.forQuestion(Chats.PROJECT, "what will PERSON_2 do", budget = 120)
-            .messages.map { it.sequence }
-        // The budget fits about one line; the newest message naming PERSON_2 wins.
-        assertEquals(listOf(5L), seqs)
+    fun tagsFindWhatTheMemberSaidAndWhatOthersSaidAboutThem() {
+        val all = ContextPicker.forQuestion(Chats.PROJECT, "what will PERSON_2 do").messages.map { it.sequence }
+        // Sent by PERSON_2: 2, 6, 8, 11. Mentions PERSON_2: 5.
+        assertTrue(all.containsAll(listOf(2L, 5L, 6L, 8L, 11L)))
+
+        val tight = ContextPicker.forQuestion(Chats.PROJECT, "what will PERSON_2 do", budget = 120).messages
+        assertTrue(tight.isNotEmpty())
+        assertTrue(tight.all { it.senderAlias == Chats.P2 || it.maskedText.contains("PERSON_2") })
+        assertEquals(11L, tight.last().sequence) // equal matches: the newest first
     }
+
+    @Test
+    fun hindiScriptQuestionFindsRomanHinglishAndEnglishMessages() {
+        val chat = filler(40) + listOf(
+            Chats.msg(41, Chats.P2, "pariksha ka syllabus bhejo"),
+            Chats.msg(42, Chats.P3, "exam monday ko hai")
+        ) + filler(40, from = 43)
+        // "\u092a\u0930\u0940\u0915\u094d\u0937\u093e \u0915\u092c \u0939\u0948" is "pariksha kab hai" in Devanagari.
+        val seqs = ContextPicker.forQuestion(
+            chat,
+            "\u092a\u0930\u0940\u0915\u094d\u0937\u093e \u0915\u092c \u0939\u0948",
+            budget = 400
+        )
+            .messages.map { it.sequence }
+        assertTrue(seqs.containsAll(listOf(41L, 42L)))
+    }
+
+    @Test
+    fun hinglishSpellingsMatch() {
+        val chat = filler(30) + listOf(Chats.msg(31, Chats.P2, "achha thik hai, kal milte hai")) + filler(30, from = 32)
+        val seqs = ContextPicker.forQuestion(chat, "accha theek", budget = 120).messages.map { it.sequence }
+        assertEquals(listOf(31L), seqs)
+    }
+
+    @Test
+    fun rareWordsOutweighCommonOnes() {
+        // "meeting" is in ten messages, "library" in one: with room for one line, library wins.
+        val chat = (1L..10L).map { Chats.msg(it, Chats.P1, "meeting ka link bhejo $it") } +
+            Chats.msg(11, Chats.P2, "library mein 4 baje") +
+            (12L..20L).map { Chats.msg(it, Chats.P3, "kuch bhi random baat $it") }
+        val seqs = ContextPicker.forQuestion(chat, "library meeting", budget = 80).messages.map { it.sequence }
+        assertEquals(listOf(11L), seqs)
+    }
+
+    @Test
+    fun synonymsBridgeLanguages() {
+        val chat = filler(20) + Chats.msg(21, Chats.P2, "paise kal tak bhej dena") + filler(20, from = 22)
+        val seqs = ContextPicker.forQuestion(chat, "how much money", budget = 80).messages.map { it.sequence }
+        assertEquals(listOf(21L), seqs)
+    }
+
+    @Test
+    fun theDateLineCountsAgainstTheBudget() {
+        val context = ContextPicker.recent(Chats.PROJECT, budget = 100)
+        assertTrue(context.text.length <= 100)
+    }
+
+    /** Neutral synthetic messages that match nothing the tests ask about. */
+    private fun filler(count: Int, from: Int = 1) =
+        (from until from + count).map { Chats.msg(it.toLong(), Chats.P1, "random baat number $it") }
 
     @Test
     fun noMatchFallsBackToTheNewestMessages() {
