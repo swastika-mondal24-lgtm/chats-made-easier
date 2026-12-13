@@ -18,6 +18,7 @@ import io.github.swastikamondal24.chatsmadeeasier.importing.ShareIntake
 import io.github.swastikamondal24.chatsmadeeasier.importing.ShareRequest
 import io.github.swastikamondal24.chatsmadeeasier.importing.StoreShelf
 import io.github.swastikamondal24.chatsmadeeasier.importing.UriImportSource
+import io.github.swastikamondal24.chatsmadeeasier.model.AppModelManager
 import io.github.swastikamondal24.chatsmadeeasier.ui.AppRoot
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
 
@@ -42,7 +43,12 @@ class MainActivity : ComponentActivity() {
         // The view model gets the process-wide encrypted storage (step 9b). Storage is
         // not created until the person saves a chat; opening it only reads what exists.
         viewModelFactory {
-            initializer { ImportViewModel(shelf = StoreShelf(SavedChatStorage.forApp(applicationContext))) }
+            initializer {
+                ImportViewModel(
+                    shelf = StoreShelf(SavedChatStorage.forApp(applicationContext)),
+                    models = AppModelManager(applicationContext)
+                )
+            }
         }
     }
 

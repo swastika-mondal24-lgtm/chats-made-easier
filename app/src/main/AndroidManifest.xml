@@ -20,6 +20,20 @@
         android:theme="@style/Theme.ChatsMadeEasier">
 
         <!--
+            Step 12 (ADR 0018): the on-device model runs on the GPU through
+            OpenCL when the phone has it. These only allow the app to load the
+            phone's own GPU libraries; required="false" keeps the app
+            installable without them (the model then runs on the CPU).
+            They are not permissions.
+        -->
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libvndksupport.so"
+            android:required="false" />
+
+        <!--
             exported="true" because the launcher and the share sheet must be able
             to start it. Any app can therefore send it an intent: ShareIntake
             checks every share (one content:// stream only) and the import checks

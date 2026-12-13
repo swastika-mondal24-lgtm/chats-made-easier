@@ -145,6 +145,12 @@ jobs:
             echo "::error::Database schema changed: commit core/storage/schemas"; exit 1
           fi
 
+      - name: Print lint findings
+        if: failure()
+        run: |
+          # Gradle prints only lint's first error; this shows all of them in the log.
+          find . -path "*/build/*" -name "lint-results-*.txt" -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
+
       - name: Print the generated database schema
         if: always()
         run: find core/storage/schemas -name "*.json" -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true

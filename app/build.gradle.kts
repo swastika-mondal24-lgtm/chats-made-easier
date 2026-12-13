@@ -72,6 +72,7 @@ dependencies {
     // (only through importing/StoreShelf.kt).
     implementation(project(":core:storage"))
     implementation(project(":core:analysis"))
+    implementation(project(":core:llm"))
 
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

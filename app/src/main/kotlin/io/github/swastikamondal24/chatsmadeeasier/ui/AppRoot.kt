@@ -30,6 +30,7 @@ import io.github.swastikamondal24.chatsmadeeasier.importing.ImportViewModel
 import io.github.swastikamondal24.chatsmadeeasier.importing.Notice
 import io.github.swastikamondal24.chatsmadeeasier.importing.Screen
 import io.github.swastikamondal24.chatsmadeeasier.importing.UriImportSource
+import io.github.swastikamondal24.chatsmadeeasier.model.modelFileOf
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ConversationScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DateOrderScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DestinationScreen
@@ -37,6 +38,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.screens.DictionaryScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.FindActions
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.HomeScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.InsightsScreen
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ModelScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ProblemScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ProgressScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.ReportScreen
@@ -67,6 +69,10 @@ fun AppRoot(vm: ImportViewModel) {
     // The system file picker. It grants read access to the one file chosen, so no storage permission is needed.
     // Set when the picker was opened from a saved chat ("Add a newer export"), so the import goes there.
     var pickFor by remember { mutableStateOf<Destination?>(null) }
+    // Step 12: the model file has no standard type, so the picker shows every file.
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.installModel(modelFileOf(resolver, uri))
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.offer(UriImportSource(resolver, uri), pickFor)
         pickFor = null
@@ -102,7 +108,17 @@ fun AppRoot(vm: ImportViewModel) {
             val session = state.session
             val requestClose = { confirmClose = true }
             when (val screen = state.screen) {
+                Screen.Model -> ModelScreen(
+                    state.model,
+                    onPick = { modelPicker.launch(arrayOf("*/*")) },
+                    onCancel = vm::cancelModelInstall,
+                    onDelete = vm::deleteModel,
+                    onCheck = vm::checkModelSpeed,
+                    onBack = { vm.back() }
+                )
+
                 Screen.Home -> HomeScreen(
+                    onModel = if (vm.hasModelSupport) vm::openModel else null,
                     onOpenExport = openPicker,
                     shelf = state.shelf,
                     onOpenChat = { vm.openSavedChat(it) },

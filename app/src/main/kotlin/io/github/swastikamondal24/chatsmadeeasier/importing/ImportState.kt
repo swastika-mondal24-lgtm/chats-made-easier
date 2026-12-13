@@ -14,10 +14,13 @@ import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewDecisions
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.ReviewItem
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.TranscriptCandidate
 import io.github.swastikamondal24.chatsmadeeasier.core.ingestion.UnsupportedImport
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.InstallResult
+import io.github.swastikamondal24.chatsmadeeasier.core.llm.ModelSpec
 import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import io.github.swastikamondal24.chatsmadeeasier.core.model.ChatId
 import io.github.swastikamondal24.chatsmadeeasier.core.model.MaskedMessage
 import io.github.swastikamondal24.chatsmadeeasier.core.parser.DateOrderPreview
+import io.github.swastikamondal24.chatsmadeeasier.model.SpeedResult
 
 /*
  * Everything the screens draw comes from one immutable AppState, published by
@@ -65,6 +68,9 @@ sealed interface Screen {
 
     /** Step 11: search with filters, in the open checked chat or saved chat. */
     data object Search : Screen
+
+    /** Step 12: install, check and delete the on-device model. */
+    data object Model : Screen
 }
 
 /** Why the problem screen is showing. Each has its own words and actions. */
@@ -213,6 +219,25 @@ data class StatsView(
     val found: Found? = null
 )
 
+/**
+ * Step 12: the on-device model screen. No chat data here: the model file is
+ * not personal, so this survives closing a chat.
+ */
+data class ModelView(
+    val loading: Boolean = true,
+    val installed: ModelSpec? = null,
+    /** Bytes copied while installing, null when not installing. */
+    val copying: Long? = null,
+    /** Size of the file being installed, if the picker reported it. */
+    val copyingOf: Long? = null,
+    /** The last install's outcome, until the next action. */
+    val result: InstallResult? = null,
+    val checking: Boolean = false,
+    val speed: SpeedResult? = null,
+    /** The speed check could not run the model. */
+    val speedFailed: Boolean = false
+)
+
 /** A short message shown once, at the bottom of the screen. */
 enum class Notice {
     SAVED,
@@ -256,5 +281,7 @@ data class AppState(
     /** Step 11: search, while that screen is open. */
     val find: FindView? = null,
     /** Step 11: scroll the temporary chat to this message (a search result). */
-    val conversationFocus: Long? = null
+    val conversationFocus: Long? = null,
+    /** Step 12: the on-device model screen's state. */
+    val model: ModelView = ModelView()
 )

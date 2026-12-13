@@ -60,7 +60,9 @@ fun HomeScreen(
     shelf: ShelfView = ShelfView.Off,
     onOpenChat: (ChatId) -> Unit = {},
     onRetry: () -> Unit = {},
-    onDeleteAll: () -> Unit = {}
+    onDeleteAll: () -> Unit = {},
+    /** Step 12: the on-device model screen; null hides the button (builds without a model). */
+    onModel: (() -> Unit)? = null
 ) {
     var confirmDeleteAll by remember { mutableStateOf(false) }
     val hasChats = shelf is ShelfView.Ready
@@ -105,6 +107,9 @@ fun HomeScreen(
                 Step(3, stringResource(R.string.home_how_3))
             }
             Muted(stringResource(R.string.home_formats))
+            if (onModel != null) {
+                SecondaryButton(stringResource(R.string.home_model), onModel, Modifier.testTag("open_model"))
+            }
             if (hasChats) {
                 SecondaryButton(
                     stringResource(R.string.delete_all),
