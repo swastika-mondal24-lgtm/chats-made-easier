@@ -2451,3 +2451,56 @@ key: ApiKeyVault (core:storage, Keystore AES-GCM) <- AppCloudAccess (app)
   - Gemini and ChatGPT adapters come next.
   - The JSON reader is minimal. If more of the API is needed, switch to the
     official SDK (ADR 0024).
+
+## 26. Settings screen and a new Home (Phase 2, step 14b)
+
+**Why:** Home had grown into a list of switches. Screen capture, cloud AI and
+the model button sat above the chats, and every saved chat was always open.
+
+**What changed**
+
+| File | Responsibility |
+|---|---|
+| `ui/screens/SettingsScreen.kt` | New screen with four groups. **AI** has the on-device model row (shows "Ready: Gemma 4 E2B" and opens the model screen) and the cloud AI card. **Privacy** has the screen-capture switch. **Data** has "Delete all saved chats", shown only when there are some. **About** says what stays on the phone. |
+| `ui/screens/HomeScreen.kt` | Hero (logo, app name, tagline), "Open chat export", saved chats as one section that opens and closes (closed by default), four feature tiles, and the export guide only until the first chat is saved. The top bar has the "On device" or "Cloud: Gemini" badge and a Settings button. |
+| `ui/components/Brand.kt` | `AppLogo` (drawn with Canvas, so no image file), `AppWordmark` (app name in the display serif, last word in mint) and `FeatureTile`/`TileRow`. |
+| `ui/theme/Theme.kt` | `Wordmark` text style using DM Serif Display. |
+| `res/font/dm_serif_display.ttf` | The display font, bundled. SIL Open Font License, text in `docs/licenses/DM-Serif-Display-OFL.txt`. |
+| `importing/ImportState.kt`, `ImportViewModel.kt` | `Screen.Settings` and `openSettings()`, which also reads which model is installed. |
+
+**Navigation:** Home, then Settings, then the model screen. Back goes one step
+at a time (the back stack, like a Python list used as a stack).
+
+**Decisions**
+- *Bundled font vs. a downloadable Google font:* bundled. A downloadable font
+  is fetched by Play services at run time. Bundling costs about 75 KB of APK
+  and keeps the "nothing is fetched unless you turn on cloud AI" promise.
+  Only the wordmark uses it. Everything else keeps the system font for
+  readability.
+- *Canvas logo vs. a PNG:* Canvas is sharp at every size and uses the theme
+  colours. A vector drawable would also work. Canvas keeps it next to the
+  colours.
+- *Emoji in feature tiles vs. an icon library:* emoji, because the Material
+  icons artifact is a new dependency for four glyphs. The emoji are
+  decorative and TalkBack skips them.
+- *Saved chats closed by default:* the count and "needs a check" line are
+  visible without opening it, so nothing important is hidden.
+
+**How to test (S24+)**
+1. Fresh install: Home shows the logo, "Chats Made Easier" in the serif with
+   "Easier" in mint, the tagline, the button, the four tiles and the export guide.
+2. Save a chat: Home shows "Saved chats: 1", closed. Tap it and the list
+   opens. The export guide is gone.
+3. Tap Settings. Check the model row ("Not added yet" or "Ready: ..."), the
+   cloud card, the capture switch and Delete all. Tap the model row and then
+   go back. You return to Settings, then to Home.
+4. Turn cloud AI on in Settings and go back. The Home badge says "Cloud: Gemini"
+   or "Cloud: Claude".
+- Unit test: `ModelFlowTest` "settings shows the installed model...".
+- Device test: `MainActivityTest.settingsHoldsTheSwitchesThatLeftHome`.
+
+**Flags**
+- *Performance:* Home reads the cloud setting from SharedPreferences once
+  per composition (a small file, cached by Android after the first read).
+- *Technical debt:* the logo is not yet the launcher icon. That needs
+  adaptive-icon XML and is a separate step.

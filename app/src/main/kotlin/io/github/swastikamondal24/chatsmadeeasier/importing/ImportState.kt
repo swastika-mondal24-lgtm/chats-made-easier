@@ -79,6 +79,9 @@ sealed interface Screen {
     /** Step 12: install, check and delete the on-device model. */
     data object Model : Screen
 
+    /** Settings (step 14b): models, cloud AI, screen capture, data. */
+    data object Settings : Screen
+
     /** Step 13: ask, decisions, replies, timetable and work split with the on-device model. */
     data object Assist : Screen
 }

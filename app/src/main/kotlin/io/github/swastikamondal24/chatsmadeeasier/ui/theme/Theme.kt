@@ -11,9 +11,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.swastikamondal24.chatsmadeeasier.R
 
 /*
  * The app's design system (step 9). Dark first: deep charcoal and navy
@@ -108,7 +111,18 @@ private val colorScheme = darkColorScheme(
     onError = Palette.Background
 )
 
-/** System font (Roboto), so no font files or downloads. */
+/**
+ * Display serif for the app name on Home only (step 14b): DM Serif Display,
+ * SIL Open Font License, bundled in res/font (licence text in
+ * docs/licenses). Bundled rather than a "downloadable font" so the app still
+ * fetches nothing from Google Fonts at run time.
+ */
+private val DisplaySerif = FontFamily(Font(R.font.dm_serif_display))
+
+/** The Home wordmark style. */
+val Wordmark = TextStyle(fontFamily = DisplaySerif, fontSize = 42.sp, lineHeight = 46.sp)
+
+/** Everything else uses the system font (Roboto), so no other font files. */
 private val typography = Typography(
     displaySmall = TextStyle(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold),
     headlineMedium = TextStyle(fontSize = 27.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold),

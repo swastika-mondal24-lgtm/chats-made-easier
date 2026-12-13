@@ -856,6 +856,16 @@ class ImportViewModel(
 
     fun openModel() {
         show(Screen.Model, clearStack = false)
+        refreshInstalledModel()
+    }
+
+    /** Settings (step 14b). Also reads which model is installed, for its status line. */
+    fun openSettings() {
+        show(Screen.Settings, clearStack = false)
+        refreshInstalledModel()
+    }
+
+    private fun refreshInstalledModel() {
         if (modelJob?.isActive == true) return
         _state.update { it.copy(model = it.model.copy(loading = true, result = null)) }
         modelJob = viewModelScope.launch {

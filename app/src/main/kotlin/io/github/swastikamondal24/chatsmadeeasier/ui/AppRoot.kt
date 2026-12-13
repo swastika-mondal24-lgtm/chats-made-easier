@@ -49,6 +49,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SaveScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SavedChatScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SearchActions
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SearchScreen
+import io.github.swastikamondal24.chatsmadeeasier.ui.screens.SettingsScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.StatisticsScreen
 import io.github.swastikamondal24.chatsmadeeasier.ui.screens.TranscriptScreen
 
@@ -120,12 +121,21 @@ fun AppRoot(vm: ImportViewModel) {
                 )
 
                 Screen.Home -> HomeScreen(
-                    onModel = if (vm.hasModelSupport) vm::openModel else null,
                     onOpenExport = openPicker,
                     shelf = state.shelf,
                     onOpenChat = { vm.openSavedChat(it) },
                     onRetry = vm::retryShelf,
-                    onDeleteAll = vm::deleteAllSaved
+                    onDeleteAll = vm::deleteAllSaved,
+                    onSettings = vm::openSettings
+                )
+
+                Screen.Settings -> SettingsScreen(
+                    model = state.model,
+                    hasModelSupport = vm.hasModelSupport,
+                    hasChats = state.shelf is ShelfView.Ready,
+                    onModel = vm::openModel,
+                    onDeleteAll = vm::deleteAllSaved,
+                    onBack = { vm.back() }
                 )
 
                 Screen.ChooseDestination -> DestinationScreen(
