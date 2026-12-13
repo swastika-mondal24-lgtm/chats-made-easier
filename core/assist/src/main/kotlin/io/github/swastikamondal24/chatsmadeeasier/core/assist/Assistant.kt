@@ -157,6 +157,40 @@ class Assistant(private val model: TextGenerator?) {
         return kept
     }
 
+    /**
+     * Step 13e: the person types one task ("organise the farewell"); the model
+     * breaks it into subtasks, reading what the chat says about it. With the
+     * person's [rule], the model also picks who does each (checked against
+     * [members]); otherwise, or where it named nobody valid, code shares them
+     * out by [criterion]. Returns the subtasks and the split.
+     */
+    suspend fun subtasks(
+        messages: List<AnalysisMessage>,
+        goal: String,
+        rule: String,
+        names: Map<Alias, String>,
+        members: List<Activity>,
+        excluded: Set<Alias>,
+        criterion: Criterion,
+        onPiece: (String) -> Unit = {}
+    ): Pair<List<String>, WorkSplit> {
+        val generator = required
+        val taggedGoal = Names.toTags(goal, names)
+        val taggedRule = Names.toTags(rule, names)
+        val able = members.filter { it.weight > 0 && it.member !in excluded }
+        val context = ContextPicker.forQuestion(messages, taggedGoal, budget = SUBTASK_BUDGET)
+        val prompt = Prompts.subtasks(taggedGoal, taggedRule, able, context, Language.of(goal))
+        val read = Read.subtasks(
+            Read.clean(generator.generate(prompt, Sampling.LIST, onPiece)),
+            able.mapTo(HashSet()) {
+                it.member
+            }
+        )
+        val tasks = read.map { it.first }
+        val fixed = read.mapNotNull { (task, who) -> who?.let { task to it } }.toMap()
+        return tasks to WorkShare.split(tasks, members, excluded, messages, criterion, fixed)
+    }
+
     /** Words the announcement of a split the app already made. */
     suspend fun announce(split: WorkSplit, messages: List<AnalysisMessage>, onPiece: (String) -> Unit = {}): String {
         val generator = required
@@ -204,6 +238,9 @@ class Assistant(private val model: TextGenerator?) {
         /** 5 batches of 30: the newest 150 messages worth a closer look, about a minute on a Galaxy S24+. */
         const val MAX_MOOD_BATCHES = 5
         private const val REPLY_BUDGET = 3_000
+
+        /** Chat read for subtasks: enough to see the group's plans, short enough to leave room for the list. */
+        private const val SUBTASK_BUDGET = 3_000
 
         private val TIMETABLE_WORDS = setOf(
             "make", "create", "timetable", "schedule", "plan", "plans", "calendar", "banao", "bana", "banado", "for",

@@ -1,14 +1,17 @@
 package io.github.swastikamondal24.chatsmadeeasier
 
+import android.content.Context
 import android.content.Intent
 import android.view.WindowManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.core.content.edit
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.swastikamondal24.chatsmadeeasier.ui.ScreenCapture
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -17,7 +20,7 @@ import org.junit.rules.RuleChain
 import org.junit.rules.Timeout
 import org.junit.runner.RunWith
 
-/** The activity's own duties: secure window, launcher start, and checking incoming shares. */
+/** The activity's own duties: screen-capture setting, launcher start, and checking incoming shares. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class MainActivityTest {
@@ -32,13 +35,34 @@ class MainActivityTest {
 
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @Test fun windowIsSecureAndHomeShows() {
+    @Test fun screenCaptureIsAllowedByDefaultAndHomeShows() {
+        context.getSharedPreferences("screen", Context.MODE_PRIVATE).edit { clear() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val flags = activity.window.attributes.flags
-                assertTrue("FLAG_SECURE must be set", flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                assertTrue("capture is allowed by default", flags and WindowManager.LayoutParams.FLAG_SECURE == 0)
             }
             compose.waitUntilExactlyOneExists(hasTestTag("open_export"), 10_000)
+        }
+    }
+
+    @Test fun turningCaptureOffSecuresTheWindowAndSurvivesARestart() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                ScreenCapture.set(activity, false)
+                val flags = activity.window.attributes.flags
+                assertTrue("FLAG_SECURE must be set", flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            }
+        }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val flags = activity.window.attributes.flags
+                    assertTrue("the choice is kept", flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                }
+            }
+        } finally {
+            context.getSharedPreferences("screen", Context.MODE_PRIVATE).edit { clear() }
         }
     }
 

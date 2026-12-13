@@ -9,6 +9,12 @@
     <!-- Common -->
     <string name="back">Back</string>
     <string name="cancel">Cancel</string>
+    <string name="capture_title">Allow screenshots and screen recording</string>
+    <string name="capture_off">Off: screenshots, screen recording and screen sharing show a blank screen, so chats stay private.</string>
+    <string name="capture_on">On: anything on screen, including chat text and names, can be captured. Turn it off when you are done.</string>
+    <string name="capture_confirm_title">Allow screen capture?</string>
+    <string name="capture_confirm_body">Screenshots, screen recordings and screen sharing will show everything on screen, including the original messages and names. Other apps that record the screen can capture it too.</string>
+    <string name="capture_confirm_yes">Allow</string>
     <string name="close">Close</string>
     <string name="on_device">On device</string>
     <string name="nothing_saved">Nothing has been saved.</string>
@@ -609,6 +615,18 @@
     <string name="assist_timetable_clash">Clash</string>
     <string name="assist_timetable_open">Open message</string>
     <string name="assist_timetable_calendar">Add to calendar</string>
+    <string name="assist_goal_label">One task to break down (with the model)</string>
+    <string name="assist_goal_hint">For example: organise the farewell party</string>
+    <string name="assist_rule_hint">Optional rule for who does what, for example: design work to Meena, Ravi is away</string>
+    <string name="assist_criterion">Share subtasks</string>
+    <string name="assist_criterion_activity">By activity</string>
+    <string name="assist_criterion_experience">By who talked about it</string>
+    <string name="assist_criterion_even">Evenly</string>
+    <string name="assist_goal_run">Break into subtasks and assign</string>
+    <string name="assist_goal_needs_model">Breaking a task into subtasks needs the model. You can still type tasks below and share them out.</string>
+    <string name="assist_tasks_label">Tasks (one per line, edit freely)</string>
+    <string name="assist_why_rule">Given by your rule</string>
+    <string name="assist_why_even">Shared evenly</string>
     <string name="assist_find_tasks">Find tasks in chat</string>
     <string name="assist_found_tasks">Added from the chat: %1$s. Edit the list before sharing.</string>
     <string name="assist_found_none">No new to-dos found in this period.</string>

@@ -1,6 +1,8 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.assist
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkShareTest {
@@ -86,5 +88,48 @@ class WorkShareTest {
         assertEquals(Why.MOVED, p1.reasons[p1.tasks.indexOf("poster")].why)
         assertEquals(1, moved.assignments.sumOf { a -> a.tasks.count { it == "poster" } })
         assertEquals(p1.tasks.size, p1.reasons.size)
+    }
+
+    @Test
+    fun theModelsSubtasksFollowTheRuleOrAreSharedByTheChosenCriterion() = runBlocking {
+        val prompts = ArrayList<String>()
+        val model = TextGenerator { prompt, _, _ ->
+            prompts += prompt
+            if (prompt.contains("Follow this rule")) {
+                "1. Book the hall | PERSON_1\n2. Design the poster | PERSON_9\n3. Call the sponsors | person_2\n4. Book the hall"
+            } else {
+                "1. Book the hall\n2. Design the poster\n3. Call the sponsors\n4. Buy snacks"
+            }
+        }
+        val activity = WorkShare.activity(members, committee)
+        val (tasks, split) = Assistant(model).subtasks(
+            committee,
+            "organise the fest",
+            "hall to Asha Verma",
+            Chats.NAMES,
+            activity,
+            emptySet(),
+            Criterion.ACTIVITY
+        )
+        assertTrue("names become tags", prompts.single().contains("PERSON_1") && !prompts.single().contains("Asha"))
+        assertEquals(listOf("Book the hall", "Design the poster", "Call the sponsors"), tasks)
+        val owner = split.assignments.associate { a -> a.member to a.tasks }
+        assertTrue("Book the hall" in owner.getValue(Chats.P1))
+        assertTrue("Call the sponsors" in owner.getValue(Chats.P2)) // tag case is tolerated
+        // PERSON_9 is not in the group: the poster is shared out by code instead.
+        assertEquals(1, split.assignments.sumOf { a -> a.tasks.count { it == "Design the poster" } })
+
+        val (even, evenSplit) = Assistant(model).subtasks(
+            committee,
+            "organise the fest",
+            "",
+            Chats.NAMES,
+            activity,
+            emptySet(),
+            Criterion.EVEN
+        )
+        assertEquals(4, even.size)
+        assertTrue(evenSplit.assignments.all { it.tasks.size == 1 })
+        assertTrue(evenSplit.assignments.flatMap { it.reasons }.all { it.why == Why.EVEN })
     }
 }

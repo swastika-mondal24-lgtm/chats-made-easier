@@ -20,6 +20,7 @@ import io.github.swastikamondal24.chatsmadeeasier.importing.StoreShelf
 import io.github.swastikamondal24.chatsmadeeasier.importing.UriImportSource
 import io.github.swastikamondal24.chatsmadeeasier.model.AppModelManager
 import io.github.swastikamondal24.chatsmadeeasier.ui.AppRoot
+import io.github.swastikamondal24.chatsmadeeasier.ui.ScreenCapture
 import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
 
 /**
@@ -27,8 +28,10 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.theme.ChatsMadeEasierTheme
  * or from WhatsApp's share sheet with a chat export attached).
  *
  * Its jobs, all thin:
- * - FLAG_SECURE: no screenshots, no screen recording, and a blank thumbnail in
- *   Recents, because every screen may show chat text.
+ * - Screen capture: FLAG_SECURE is set before the first frame, then the saved
+ *   choice from "Allow screenshots and screen recording" ([ScreenCapture]) is
+ *   applied. Capture is allowed by default; turning the switch off blocks
+ *   screenshots, recording and the Recents thumbnail.
  * - Turn incoming share intents into a [ShareRequest] and pass the checked
  *   result to the view model. launchMode="singleTop" in the manifest makes a
  *   second share arrive in [onNewIntent] instead of stacking a new window.
@@ -54,8 +57,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Before any content is drawn, so no frame is ever capturable.
+        // Before any content is drawn, so no frame is ever capturable, unless the person
+        // turned on "Allow screenshots and screen recording" (step 13e).
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenCapture.apply(window, ScreenCapture.allowed(this))
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             // First start: the intent may carry a share.

@@ -1,6 +1,7 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.assist
 
 import io.github.swastikamondal24.chatsmadeeasier.core.analysis.AnalysisMessage
+import io.github.swastikamondal24.chatsmadeeasier.core.model.Alias
 import java.time.LocalDateTime
 
 /**
@@ -155,6 +156,25 @@ object Read {
         Decision(message.sequence, message.dateTime, text)
     }.toList()
 
+    /**
+     * Step 13e: subtasks, each with the member the model chose when the
+     * person gave a rule. A name outside [allowed] is dropped (the subtask
+     * stays, for code to share out); repeats and over-long lines are dropped.
+     */
+    fun subtasks(output: String, allowed: Set<Alias>): List<Pair<String, Alias?>> {
+        val out = LinkedHashMap<String, Alias?>()
+        for (raw in output.lineSequence()) {
+            val line = NUMBERED.find(raw)?.groupValues?.get(1) ?: continue
+            val cells = line.split('|').map { it.trim() }
+            val task = cells[0].trim().trimEnd('.').take(MAX_SUBTASK_CHARS)
+            if (task.length < MIN_SUBTASK_CHARS || task.equals("subtask", ignoreCase = true)) continue
+            val who = cells.getOrNull(1)?.let { cell -> allowed.firstOrNull { it.value.equals(cell.trim(), true) } }
+            if (task !in out) out[task] = who
+            if (out.size >= MAX_SUBTASKS) break
+        }
+        return out.toList()
+    }
+
     /** The numbered replies; if the model ignored the numbering, its whole text is one reply. */
     fun replies(output: String): List<String> {
         val numbered = output.lineSequence().mapNotNull { NUMBERED.find(it)?.groupValues?.get(1) }
@@ -233,6 +253,9 @@ object Read {
     }
 
     private const val MAX_REPLIES = 3
+    private const val MAX_SUBTASKS = 10
+    private const val MIN_SUBTASK_CHARS = 3
+    private const val MAX_SUBTASK_CHARS = 120
     private const val MAX_SLOTS = 20
     private const val SAME_DECISION = 0.6
     private const val LOOP_MIN = 240

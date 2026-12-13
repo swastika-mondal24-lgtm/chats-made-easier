@@ -190,6 +190,21 @@ class AssistFlowTest {
         assertTrue("graphs" in vm.state.value.assist!!.split!!.assignments.first { it.member == other }.tasks)
     }
 
+    @Test fun `one task is broken into subtasks by the model and shared out`() = runTest(dispatcher) {
+        val model = FakeModel { "1. Collect the data\n2. Make the graphs\n3. Write the summary" }
+        val vm = openChat(FakeModels(model))
+        vm.setAssistTab(AssistTab.SHARE)
+        vm.setAssistGoal("finish the lab report")
+        vm.setAssistCriterion(io.github.swastikamondal24.chatsmadeeasier.core.assist.Criterion.EVEN)
+        vm.splitAssistGoal()
+        advanceUntilIdle()
+        val view = vm.state.value.assist!!
+        assertEquals("Collect the data\nMake the graphs\nWrite the summary", view.tasks)
+        assertEquals(3, view.split!!.assignments.sumOf { it.tasks.size })
+        assertFalse(view.running)
+        assertFalse(model.prompts.single().contains("Asha") || model.prompts.single().contains("Ravi"))
+    }
+
     @Test fun `replies are written as me and decisions map to messages`() = runTest(dispatcher) {
         val model =
             FakeModel { p -> if (p.contains("decision")) "[2] | Report due Friday 5 pm" else "1. haan\n2. ok\n3. done" }
