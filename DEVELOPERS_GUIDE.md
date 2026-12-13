@@ -2347,7 +2347,7 @@ through a priority queue keyed by the criterion.
 
 Decision record: [ADR 0024](docs/adr/0024-cloud-ai-own-key-no-server.md).
 
-**Purpose.** Assist can use a cloud model (Claude first) instead of the
+**Purpose.** Assist can use a cloud model (Claude or Gemini) instead of the
 on-device Gemma when the person turns it on and saves their own API key. It
 is off by default. The phone talks straight to the provider, with no server
 of ours in between.
@@ -2371,7 +2371,9 @@ key: ApiKeyVault (core:storage, Keystore AES-GCM) <- AppCloudAccess (app)
 | `core/cloud/CloudProvider.kt` | Providers and their single allowed host; `SendMode` (MASKED, UNMASKED). |
 | `core/cloud/HttpTransport.kt` | One POST with a streamed reply. `UrlConnectionTransport` refuses anything but HTTPS to an allowed host and follows no redirects. |
 | `core/cloud/Json.kt` | A small JSON writer and reader, with depth and size limits. No library. |
+| `core/cloud/SseStream.kt` | What every provider shares: the read loop, stop and cancel handling, failure kinds, and the system text. |
 | `core/cloud/ClaudeClient.kt` | Builds the Messages API request and reads the server-sent events. |
+| `core/cloud/GeminiClient.kt` | Builds the `streamGenerateContent` request (`gemini-3.8-flash`) and reads its chunks. Skips thought parts. |
 | `core/cloud/OutgoingCheck.kt` | The last privacy check, plus `Unmasker` for unmasked mode. |
 | `core/cloud/CloudGenerator.kt` | All of the above behind `TextGenerator`. |
 | `core/cloud/CloudException.kt` | A closed list of failure kinds. Never holds text or the key. |
@@ -2403,7 +2405,15 @@ key: ApiKeyVault (core:storage, Keystore AES-GCM) <- AppCloudAccess (app)
 - `Any?.field("a", "b")` walks parsed JSON the way `d.get("a", {}).get("b")`
   does in Python.
 
-**Testing (S24+).**
+**Testing (S24+), Gemini (free):**
+1. Open aistudio.google.com on the phone, tap "Get API key" and create a key.
+   It starts with "AIza".
+2. On the home screen, under Cloud AI, pick "Gemini (Google)", paste the key,
+   tap "Save key" and turn the switch on. The card warns about the free tier.
+3. In Assist, the badge reads "Cloud: Gemini, masked". The consent dialog
+   includes the free-tier note.
+
+**Testing (S24+), Claude:**
 1. In the Claude Console, create an API key, or sign in with
    `ant auth login` on a computer to manage keys. Never paste a key into a
    chat or an issue.

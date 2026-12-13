@@ -30,8 +30,28 @@ proxy that holds the API key.
   - `CloudGenerator`, which implements the same `TextGenerator` interface the
     on-device model uses. Every Assist feature works with either model
     unchanged.
-- Claude comes first. Gemini and ChatGPT follow as small adapters of the same
-  shape (a request builder and a stream reader) in the next PR.
+- Claude and Gemini are both available. Swastika asked for Gemini quickly
+  because it has a free tier. ChatGPT follows as one more small adapter of
+  the same shape (a request builder and a stream reader).
+
+### The Gemini request
+
+- `models/gemini-3.8-flash:streamGenerateContent?alt=sse`. This is the Flash
+  model in Google's quickstart, and it has a free tier.
+- The key goes in the `x-goog-api-key` header, never in the URL.
+- `systemInstruction` carries the shared rules. Temperature and length are
+  left at Google's defaults.
+- Parts marked `thought: true` are skipped. A `finishReason` of STOP or
+  MAX_TOKENS ends normally. Any other reason, or a `blockReason`, means the
+  model declined.
+- **Free tier:** Google's pricing page says free-tier prompts and replies are
+  used to improve Google's products, and paid-tier ones are not. The app
+  cannot tell which tier a key is on. So the settings card and the consent
+  dialog always say this when Gemini is chosen, and recommend masked
+  sending.
+- Google's newer Interactions API is labelled "recommended".
+  `streamGenerateContent` is documented and not deprecated, and has the
+  simpler streaming shape. Move to Interactions if Google deprecates it.
 
 ### What is sent
 

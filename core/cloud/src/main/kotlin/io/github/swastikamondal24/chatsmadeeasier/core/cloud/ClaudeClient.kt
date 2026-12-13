@@ -1,7 +1,6 @@
 package io.github.swastikamondal24.chatsmadeeasier.core.cloud
 
 import io.github.swastikamondal24.chatsmadeeasier.core.assist.Sampling
-import java.io.IOException
 
 /**
  * Anthropic's Messages API over plain HTTPS (ADR 0024).
@@ -62,64 +61,26 @@ class ClaudeClient(private val transport: HttpTransport, private val model: Stri
         sampling: Sampling,
         onPiece: (String) -> Unit,
         stop: () -> Boolean
-    ): String {
-        val reader = StreamReader(onPiece, stop)
-        val result = try {
-            transport.post(request(key, prompt, sampling), reader::line)
-        } catch (_: StopReading) {
-            null // the reader stopped on purpose: an error event, bad JSON, or [stop]
-        } catch (e: IOException) {
-            throw CloudException(CloudException.Kind.NETWORK, e)
-        }
-        reader.error?.let { throw CloudException(it) }
-        // Stopped by the caller (cancelled): the caller discards this partial text.
-        if (reader.stopped) return reader.text.toString()
-        if (result == null) throw CloudException(CloudException.Kind.BAD_REPLY)
-        if (result.status !in 200..299) throw CloudException(kindOf(result.status, result.errorBody))
-        // A refusal can come after some text (mid-stream): the partial text is discarded.
-        if (reader.stopReason == "refusal") throw CloudException(CloudException.Kind.REFUSED)
-        if (reader.stopReason == null) throw CloudException(CloudException.Kind.BAD_REPLY)
-        return reader.text.toString()
-    }
+    ): String = runStream(transport, request(key, prompt, sampling), Reader(onPiece, stop), ::kindOf)
 
-    /** Reads server-sent events one line at a time. */
-    private class StreamReader(private val onPiece: (String) -> Unit, private val stop: () -> Boolean) {
-        val text = StringBuilder()
-        var stopReason: String? = null
-        var error: CloudException.Kind? = null
-        var stopped = false
-
-        fun line(line: String) {
-            if (stop()) {
-                stopped = true
-                throw StopReading()
-            }
-            if (!line.startsWith("data:")) return // "event:" lines and blank separators
-            val event = try {
-                Json.parse(line.removePrefix("data:").trim())
-            } catch (_: JsonException) {
-                error = CloudException.Kind.BAD_REPLY
-                throw StopReading()
-            }
+    /** Claude's events: text deltas, the stop reason, and error events. */
+    private class Reader(onPiece: (String) -> Unit, stop: () -> Boolean) : SseReader(onPiece, stop) {
+        override fun event(event: Any?) {
             when (event.field("type")) {
                 "content_block_delta" -> if (event.field("delta", "type") == "text_delta") {
-                    val piece = event.field("delta", "text") as? String ?: return
-                    text.append(piece)
-                    onPiece(piece)
+                    (event.field("delta", "text") as? String)?.let { piece(it) }
                 }
 
-                "message_delta" -> (event.field("delta", "stop_reason") as? String)?.let { stopReason = it }
-
-                "error" -> {
-                    error = kindOfError(event.field("error", "type") as? String, 0)
-                    throw StopReading()
+                "message_delta" -> when (event.field("delta", "stop_reason") as? String) {
+                    null -> Unit
+                    "refusal" -> refused = true
+                    else -> finished = true
                 }
+
+                "error" -> fail(kindOfError(event.field("error", "type") as? String, 0))
             }
         }
     }
-
-    /** Thrown from inside the read loop to stop it; [generate] catches it before any other IOException. */
-    private class StopReading : IOException("stopped")
 
     companion object {
         const val MODEL = "claude-opus-5-5"
@@ -130,11 +91,8 @@ class ClaudeClient(private val transport: HttpTransport, private val model: Stri
         /** Room for adaptive thinking plus the answer; streaming keeps a long reply safe. */
         const val MAX_TOKENS = 16_000
 
-        /** Short, stable instructions; the feature's own prompt carries the task. */
-        const val SYSTEM =
-            "You help one person understand a WhatsApp group chat they exported. Follow the instructions and " +
-                "the output format in their message exactly. Keep every tag such as PERSON_2, URL_3 or PHONE_1 " +
-                "exactly as written and never guess who or what it hides. Plain text only, no Markdown."
+        /** Shared with every provider (SseStream.kt). */
+        const val SYSTEM = CLOUD_SYSTEM
 
         internal fun effortFor(sampling: Sampling): String = if (sampling.temperature >=
             DRAFT_TEMPERATURE

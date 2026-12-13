@@ -652,6 +652,7 @@
     <string name="cloud_unmasked_title">Send real names and links?</string>
     <string name="cloud_unmasked_body">%1$s will receive the real names of people in the chat and the links shared in it. Phone numbers, emails and other secrets stay masked. The provider\'s own data rules apply.</string>
     <string name="cloud_unmasked_yes">Send names and links</string>
+    <string name="cloud_free_tier">Free keys: on the free tier, Google may use what is sent to %1$s to improve its products. Keep masked sending on, or use a paid key.</string>
     <string name="cloud_how">Your key goes only to the provider. Before each request the app checks the text again and stops it if anything still looks private. Turn this off at any time.</string>
     <string name="cloud_badge_masked">Cloud: %1$s, masked</string>
     <string name="cloud_badge_unmasked">Cloud: %1$s, names</string>

@@ -442,7 +442,11 @@ private fun CloudConsentDialog(cloud: CloudChoice, onAllow: () -> Unit, onRefuse
     AlertDialog(
         onDismissRequest = onRefuse,
         title = { Text(stringResource(R.string.cloud_consent_title, cloud.provider.label)) },
-        text = { Text(stringResource(body, cloud.provider.label)) },
+        text = {
+            val main = stringResource(body, cloud.provider.label)
+            val free = stringResource(R.string.cloud_free_tier, cloud.provider.label)
+            Text(if (cloud.provider.mayTrainOnFreeTier) main + "\n\n" + free else main)
+        },
         confirmButton = {
             TextButton(onClick = onAllow, modifier = Modifier.testTag("cloud_allow")) {
                 Text(stringResource(R.string.cloud_consent_yes))

@@ -239,4 +239,94 @@ class CloudTest {
             }
         }
     }
+
+    // ---- Gemini ----
+
+    private val geminiKey = "AIza" + "x".repeat(30)
+
+    private fun geminiChunk(text: String, finish: String? = null, thought: Boolean = false): String {
+        val part = "{\"text\":" + Json.quote(text) + (if (thought) ",\"thought\":true" else "") + "}"
+        val end = finish?.let { ",\"finishReason\":\"$it\"" } ?: ""
+        return "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[$part]}$end}]}"
+    }
+
+    @Test fun geminiStreamsTextSkipsThoughtsAndKeepsTheKeyOutOfTheUrl() = runBlocking {
+        val fake = Fake(
+            listOf(
+                geminiChunk("planning", thought = true),
+                "",
+                geminiChunk("PERSON_2 booked "),
+                "",
+                geminiChunk("the hall [2].", finish = "STOP")
+            )
+        )
+        val pieces = mutableListOf<String>()
+        val reply = CloudGenerator(CloudProvider.GEMINI, geminiKey, SendMode.MASKED, values, fake)
+            .generate(prompt("who booked the hall?"), Sampling.EXACT) { pieces += it }
+        assertEquals("PERSON_2 booked the hall [2].", reply)
+        assertEquals(2, pieces.size)
+        val sent = fake.sent!!
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse",
+            sent.url
+        )
+        assertEquals(geminiKey, sent.headers["x-goog-api-key"])
+        assertFalse(sent.url.contains(geminiKey) || sent.body.contains(geminiKey))
+        val body = Json.parse(sent.body)
+        val text = (
+            (
+                body.field(
+                    "contents"
+                ) as List<*>
+                ).single().field("parts") as List<*>
+            ).single().field("text") as String
+        assertTrue(text.contains("PERSON_2") && !text.contains("Ravi"))
+        assertTrue(CloudProvider.GEMINI.host in CloudProvider.HOSTS)
+    }
+
+    @Test fun geminiSafetyStopsBlocksAndErrorsBecomeKinds() = runBlocking {
+        suspend fun run(t: HttpTransport) = try {
+            CloudGenerator(
+                CloudProvider.GEMINI,
+                geminiKey,
+                SendMode.MASKED,
+                values,
+                t
+            ).generate(prompt("hi"), Sampling.EXACT) {
+            }
+            null
+        } catch (e: CloudException) {
+            e.kind
+        }
+        val badKey = "{\"error\":{\"code\":400,\"message\":\"API key not valid.\",\"status\":\"INVALID_ARGUMENT\"," +
+            "\"details\":[{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"API_KEY_INVALID\"}]}}"
+        val kinds = listOf(
+            Fake(listOf(geminiChunk("partial"), geminiChunk("", finish = "SAFETY"))),
+            Fake(listOf("data: {\"promptFeedback\":{\"blockReason\":\"PROHIBITED_CONTENT\"}}")),
+            Fake(emptyList(), 400, badKey),
+            Fake(emptyList(), 429, "{\"error\":{\"code\":429,\"status\":\"RESOURCE_EXHAUSTED\"}}"),
+            Fake(emptyList(), 503, "{\"error\":{\"code\":503,\"status\":\"UNAVAILABLE\"}}"),
+            Fake(listOf(geminiChunk("cut off")))
+        ).map { run(it) }
+        assertEquals(
+            listOf(
+                CloudException.Kind.REFUSED,
+                CloudException.Kind.REFUSED,
+                CloudException.Kind.BAD_KEY,
+                CloudException.Kind.RATE_LIMITED,
+                CloudException.Kind.BUSY,
+                CloudException.Kind.BAD_REPLY
+            ),
+            kinds
+        )
+        val capped = CloudGenerator(
+            CloudProvider.GEMINI,
+            geminiKey,
+            SendMode.MASKED,
+            values,
+            Fake(listOf(geminiChunk("long", finish = "MAX_TOKENS")))
+        )
+            .generate(prompt("hi"), Sampling.EXACT) {}
+        assertEquals("MAX_TOKENS keeps the text", "long", capped)
+    }
 }

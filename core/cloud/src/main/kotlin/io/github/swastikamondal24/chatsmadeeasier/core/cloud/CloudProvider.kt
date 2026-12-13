@@ -8,12 +8,17 @@ package io.github.swastikamondal24.chatsmadeeasier.core.cloud
  * [host] is the only host this provider's requests may go to; the transport
  * refuses any other host and anything that is not HTTPS.
  *
- * Gemini and ChatGPT follow as small adapters of the same shape (a request
- * builder and a stream reader), added in the next PR.
+ * [mayTrainOnFreeTier]: the provider's free tier may use what is sent to
+ * improve its products, so the consent dialog says so.
+ *
+ * ChatGPT follows as one more small adapter of the same shape.
  */
-enum class CloudProvider(val label: String, val host: String, val keyPrefix: String) {
+enum class CloudProvider(val label: String, val host: String, val keyPrefix: String, val mayTrainOnFreeTier: Boolean) {
     /** Anthropic's Messages API. Keys start with "sk-ant-". */
-    CLAUDE("Claude (Anthropic)", "api.anthropic.com", "sk-ant-");
+    CLAUDE("Claude (Anthropic)", "api.anthropic.com", "sk-ant-", mayTrainOnFreeTier = false),
+
+    /** Google's Gemini API, which has a free tier. Keys from Google AI Studio start with "AIza". */
+    GEMINI("Gemini (Google)", "generativelanguage.googleapis.com", "AIza", mayTrainOnFreeTier = true);
 
     /** Every host the app may contact, for the transport's allow list. */
     companion object {

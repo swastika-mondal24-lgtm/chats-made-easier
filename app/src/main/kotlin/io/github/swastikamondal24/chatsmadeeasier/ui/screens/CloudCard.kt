@@ -38,7 +38,10 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
 /**
  * Step 14a: the cloud AI setting on the home screen (ADR 0024).
  *
- * - Off by default. Turning it on needs a saved key first.
+ * - Off by default. Pick a provider (Claude or Gemini); turning it on needs
+ *   that provider's key saved first. Only one provider is on at a time.
+ * - Gemini has a free tier; the card says that free-tier requests may be used
+ *   by Google to improve its products.
  * - The key field hides what is typed, offers no suggestions, and is cleared
  *   after saving; a saved key is never shown again, only "Key saved".
  * - "Masked" is the default. "Unmasked" asks once more, because real names
@@ -48,7 +51,7 @@ import io.github.swastikamondal24.chatsmadeeasier.ui.theme.Spacing
 fun CloudCard() {
     val context = LocalContext.current
     val cloud = remember { AppCloudAccess(context) }
-    val provider = CloudProvider.CLAUDE
+    var provider by remember { mutableStateOf(cloud.provider() ?: CloudProvider.GEMINI) }
     var on by remember { mutableStateOf(cloud.provider() == provider) }
     var hasKey by remember { mutableStateOf(cloud.hasKey(provider)) }
     var mode by remember { mutableStateOf(cloud.mode()) }
@@ -57,6 +60,17 @@ fun CloudCard() {
     var confirmUnmasked by remember { mutableStateOf(false) }
 
     AppCard(Modifier.testTag("cloud_card")) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            CloudProvider.entries.forEach { p ->
+                ModeRow(p.label, p == provider, "cloud_provider_" + p.name.lowercase()) {
+                    provider = p
+                    on = cloud.provider() == p
+                    hasKey = cloud.hasKey(p)
+                    typed = ""
+                    keyProblem = false
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.cloud_title, provider.label), style = MaterialTheme.typography.titleMedium)
@@ -123,6 +137,7 @@ fun CloudCard() {
                 if (mode != SendMode.UNMASKED) confirmUnmasked = true
             }
         }
+        if (provider.mayTrainOnFreeTier) Muted(stringResource(R.string.cloud_free_tier, provider.label))
         Muted(stringResource(R.string.cloud_how))
     }
     if (confirmUnmasked) {

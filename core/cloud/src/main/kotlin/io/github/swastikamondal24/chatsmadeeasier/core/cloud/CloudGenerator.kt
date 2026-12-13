@@ -44,6 +44,8 @@ class CloudGenerator(
                 CloudProvider.CLAUDE -> ClaudeClient(transport).generate(key, outgoing, sampling, onPiece) {
                     !job.isActive
                 }
+
+                CloudProvider.GEMINI -> GeminiClient(transport).generate(key, outgoing, onPiece) { !job.isActive }
             }
             ensureActive()
             if (mode == SendMode.UNMASKED) unmasker.hide(reply) else reply
