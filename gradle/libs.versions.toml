@@ -28,7 +28,7 @@ ksp = "2.3.15"
 # The SQLite driver interfaces Room 3 and SQLCipher both implement against.
 androidxSqlite = "2.7.1"
 # SQLCipher Community Edition (BSD-style licence): SQLite with AES-256 page encryption.
-sqlcipher = "4.21.0"
+sqlcipher = "4.22.0"
 # LiteRT-LM, Google's on-device LLM runtime (step 12, ADR 0018). Google Maven.
 litertlm = "0.19.1"
 kotlinxCoroutines = "1.11.0"
